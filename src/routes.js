@@ -1,8 +1,9 @@
 /**
  * HTTP 路由：报告与设置。
  *
- * 与 DSH 常见插件同款，无鉴权——Web 入口本身要 token，
- * 但自注册路由本机进程都能读，因此只暴露低敏感数据（会话标题、目录、计数）。
+ * 连接准入与写请求的同源校验由入口 guard 统一执行
+ * （宿主 `connection.requestRejection`；服务缺失时放行）。
+ * 只暴露低敏感数据（会话标题、目录、计数）。
  */
 
 import { MAX_BODY_BYTES, ROUTE_PREFIX, VERSION } from './constants.js'

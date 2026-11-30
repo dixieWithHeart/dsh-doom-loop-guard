@@ -1,11 +1,13 @@
 // 契约冒烟：检测函数的阳性 / 阴性断言。
 // 用 zcode 实测到的三类塌陷原文片段做阳性对照，用正常推理与代码块做阴性对照。
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 
 import { DEFAULTS } from '../src/constants.js'
 import { detect, measure, stripCode } from '../src/detect.js'
 
 const limits = { ...DEFAULTS }
+const hostSource = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
 
 let passed = 0
 function check (name, fn) {
@@ -18,6 +20,8 @@ function check (name, fn) {
     throw error
   }
 }
+
+check('宿主路由接入连接准入', () => { assert.ok(hostSource.includes('requestRejection')) })
 
 // 阳性 1：破折号填充（case1 原文片段）
 const dashSample = '**巨大突破**：`A929994E`（Bad cast node）——**目标类名**："HUD Main"！' + '——**——**——**'.repeat(250)
