@@ -1,6 +1,6 @@
 {
   "name": "dsh-doom-loop-guard",
-  "version": "1.4.1",
+  "version": "1.4.3",
   "type": "module",
   "description": "检测推理中的重复循环（doom loop），命中时提醒、截断或响铃，并生成历史报告。",
   "exports": {
@@ -26,6 +26,9 @@
     "node": ">=22.15.0"
   },
   "dsh": {
+    "engines": {
+      "dsh": ">=0.2.2-rc.5"
+    },
     "bundle": {
       "patch": "./cordis.patch.yml"
     },

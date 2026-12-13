@@ -96,7 +96,7 @@ export function createRoutes ({ getOptions, setOptions, persist, playSound, getE
         const next = sanitize(patch, current)
         const changed = JSON.stringify(next) !== JSON.stringify(current)
         if (changed) {
-          // 先落盘再改内存：写失败时内存保持旧值，避免「界面已变、重启后回退」
+          // 先落盘再改内存：写失败时内存保持旧值，避免“界面已变、重启后回退”
           if (!persist(next)) {
             res.writeHead(500, { 'content-type': 'application/json' })
             res.end(JSON.stringify({ ok: false, error: '设置写入失败，见 DSH 日志', settings: getOptions() }))

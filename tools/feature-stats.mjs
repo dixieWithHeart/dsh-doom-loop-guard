@@ -1,4 +1,4 @@
-// 特征分布：以 loop-rescue 检测器为弱标注，统计各特征在「它判循环」与「它判正常」两组的分位数
+// 特征分布：以 loop-rescue 检测器为弱标注，统计各特征在“它判循环”与“它判正常”两组的分位数
 import { readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
@@ -46,7 +46,7 @@ for (const key of ['worst', 'gap', 'ratio', 'dash', 'paren', 'len']) {
   )
 }
 
-// 阴性里 worst/gap 组合的分布：看看「worst>=15 且 gap<=15」会误伤多少
+// 阴性里 worst/gap 组合的分布：看看“worst>=15 且 gap<=15”会误伤多少
 for (const [w, g] of [[15, 15], [15, 8], [18, 8], [20, 8], [20, 5], [25, 5]]) {
   const hitPos = pos.filter((x) => x.worst >= w && x.gap > 0 && x.gap <= g).length
   const hitNeg = neg.filter((x) => x.worst >= w && x.gap > 0 && x.gap <= g).length

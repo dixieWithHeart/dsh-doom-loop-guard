@@ -52,7 +52,7 @@ def main():
             continue
         sr, duration, overall, per_cycle = check(path)
         ok = (
-            sr == 22050
+            sr == 44100
             and abs(duration - EXPECTED) <= 0.03
             and 0.40 <= overall / 32767 <= 0.60
             and all(p > 0 for p in per_cycle)

@@ -9,7 +9,7 @@
  *   1. 可选服务判断存在性，缺一个不能把其他注册一起带走
  *   2. 所有注册放进 ctx.effect 并返回清理函数
  *   3. 工具注册 try/catch：宿主注册失败是静默的
- *   4. 不做「enabled=false 就 apply 早退」：工具与路由要始终可用
+ *   4. 不做“enabled=false 就 apply 早退”：工具与路由要始终可用
  *
  * @module dsh-doom-loop-guard
  */

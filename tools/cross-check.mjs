@@ -1,4 +1,4 @@
-// 交叉验证：用 zcode 全库文本，同时跑「本插件检测器」与「dsh-loop-rescue 检测器」，
+// 交叉验证：用 zcode 全库文本，同时跑“本插件检测器”与“dsh-loop-rescue 检测器”，
 // 重点找 loop-rescue 命中但我们没命中的样本（我们的盲区）。
 //
 // 用法：node tools\cross-check.mjs <jsonl> <loop-rescue detector.js 路径>

@@ -41,7 +41,7 @@
 
 ### 音效
 
-六套内置提示音都是「短音型 + 循环」：单次音型 0.20–0.32 s，每 0.8 s 响一次、共 7 次，总长 5.6 s（22.05 kHz 单声道 16-bit）。命中推理死循环属于严重事故，一声容易被漏掉。音频由 `tools/make_alerts.py` 合成，无外部素材：
+六套内置提示音都是“短音型 + 循环”：单次音型 0.20–0.32 s，每 0.8 s 响一次、共 7 次，总长 5.6 s（44.1 kHz 单声道 16-bit；文件前后各留 10 ms 静音，每个音符起止加 1.5 ms 防爆斜坡）。命中推理死循环属于严重事故，一声容易被漏掉。音频由 `tools/make_alerts.py` 合成，无外部素材：
 
 ```powershell
 python tools/make_alerts.py          # 重新生成全部
@@ -51,7 +51,7 @@ python tools/check_alerts.py         # 校验时长、峰值与每段可闻
 
 | 音色 | 听感 |
 |---|---|
-| `pulse` | 双脉冲，最直接的「滴滴」 |
+| `pulse` | 双脉冲，最直接的“滴滴” |
 | `triple` | 三连方波，8-bit 味 |
 | `rise` | 三音急升 |
 | `sting` | 高音一钉 + 短尾 |
@@ -62,7 +62,7 @@ python tools/check_alerts.py         # 校验时长、峰值与每段可闻
 
 ### 系统通知
 
-命中时按当前处理方式弹一条通知：标题「推理死循环」，正文如「符号填充 · 已注入提醒」。与声音共用 `soundCooldownMs` 冷却，避免刷屏；`notifyEnabled: false` 只关通知，声音照常。宿主侧文案固定中文（不随界面语言切换）。
+命中时按当前处理方式弹一条通知：标题“推理死循环”，正文如“符号填充 · 已注入提醒”。与声音共用 `soundCooldownMs` 冷却，避免刷屏；`notifyEnabled: false` 只关通知，声音照常。宿主侧文案固定中文（不随界面语言切换）。
 | `reportDays` / `reportLimit` | `7` / `20` | 历史扫描范围 |
 
 阈值由等级决定，也可在 patch 里直接写 `maxDashRun` / `maxParenRun` / `shortSentenceRepeat` / `maxRepeatGap` / `shortRepeatRatio` 覆盖。

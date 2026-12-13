@@ -17,11 +17,15 @@ import struct
 import sys
 import wave
 
-SR = 22050
+SR = 44100
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets")
 # 循环参数：每 0.8 s 响一次，共 7 次 → 5.6 s
 PERIOD = 0.80
 REPEAT = 7
+# 每个音符起止的防爆斜坡（秒）：取比 notify-chime 更短的值，保住“短、急、促”的冲击力。
+EDGE = 0.0015
+# 文件前后补静音，让播放器在静音中启停，避免首尾缓冲切换的爆音。
+PAD_MS = 10
 
 
 def midi(note: float) -> float:
@@ -43,9 +47,18 @@ def render(notes, length, gain=0.50, decay=20.0, attack=0.0015, harmonics=(1.0,)
                 break
             t = i / sr
             env = (1.0 - math.exp(-t / attack)) * math.exp(-decay * t)
+            if t < EDGE:
+                x = t / EDGE
+                env *= x * x * (3.0 - 2.0 * x)
+            if t > dur - EDGE:
+                x = (dur - t) / EDGE
+                env *= x * x * (3.0 - 2.0 * x)
             phase = 2.0 * math.pi * f0 * t
             s = 0.0
+            max_k = int((sr * 0.45) / f0)
             for k, weight in enumerate(harmonics, start=1):
+                if k > max_k:
+                    break
                 if weight:
                     s += weight * math.sin(k * phase)
             buf[idx] += s * env * scale
@@ -69,6 +82,12 @@ def repeat_notes(notes, period, times):
         offset = i * period
         out.extend((note, start + offset, dur, scale) for note, start, dur, scale in notes)
     return out
+
+
+def pad(data, sr, ms=PAD_MS):
+    """前后补静音：让播放器在静音中启停，避免首尾缓冲切换的爆音。"""
+    silence = b"\x00\x00" * max(1, int(sr * ms / 1000))
+    return silence + data + silence
 
 
 def write(name, data, sr=SR):
@@ -136,8 +155,9 @@ def main(argv):
         spec = dict(SETS[name])
         notes = repeat_notes(spec.pop("notes"), PERIOD, REPEAT)
         length = PERIOD * REPEAT
-        data = render(notes, length, sr=spec.pop("sr", SR), **spec)
-        write(f"{name}.wav", data)
+        sr = spec.pop("sr", SR)
+        data = render(notes, length, sr=sr, **spec)
+        write(f"{name}.wav", pad(data, sr), sr)
     return 0
 
 

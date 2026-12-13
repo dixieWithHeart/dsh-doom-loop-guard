@@ -201,7 +201,7 @@ function makeCtx (locale) {
   check('中文界面：数字插值生效', () => {
     const joined = zhReportTexts.join(' | ')
     assert.ok(joined.includes('已扫描 653 个会话'), '实际：' + joined)
-    // 组件化后标签与数值是两个节点（基座 Slider 的 label + valueText），不再拼成「标签：值」
+    // 组件化后标签与数值是两个节点（基座 Slider 的 label + valueText），不再拼成“标签：值”
     assert.ok(joined.includes('生效门槛'), '实际：' + joined)
     assert.ok(zhReportTexts.includes('0%'), '实际：' + joined)
     assert.ok(joined.includes('最近命中：'), '实际：' + joined)

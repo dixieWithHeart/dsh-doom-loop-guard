@@ -182,7 +182,7 @@ export function detect (text, limits) {
       collapsed: true,
       confidence: 'high',
       kind: 'loop',
-      detail: `短句「${stats.worstSentence}」重复 ${stats.worstCount} 次、间隔 ${stats.minRepeatGap} 字符（阈值：${minCount} 次 / ${maxGap} 字符 / 占比 ${(ratio * 100).toFixed(0)}%）`
+      detail: `短句“${stats.worstSentence}”重复 ${stats.worstCount} 次、间隔 ${stats.minRepeatGap} 字符（阈值：${minCount} 次 / ${maxGap} 字符 / 占比 ${(ratio * 100).toFixed(0)}%）`
     }
   }
   // 中信号：符号填充但量级不够，只进报告
@@ -211,7 +211,7 @@ export function detect (text, limits) {
       collapsed: true,
       confidence: 'low',
       kind: 'punct',
-      detail: `连续「${stats.punctChar}」${stats.maxPunctRun} 个（疑似标点刷屏，阈值 ${punctLow}）`
+      detail: `连续“${stats.punctChar}”${stats.maxPunctRun} 个（疑似标点刷屏，阈值 ${punctLow}）`
     }
   }
   return findings

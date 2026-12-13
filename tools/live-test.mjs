@@ -6,7 +6,7 @@ import { attachLive } from '../src/live.js'
 
 let passed = 0
 // 必须是 async 并 await 用例：否则异步断言失败时先打印 ok、再以未捕获异常崩溃，
-// 表现为「全部通过」之后突然报错（本文件 2026-11-12 实测踩到）
+// 表现为“全部通过”之后突然报错（本文件 2026-11-12 实测踩到）
 async function check (name, fn) {
   try {
     await fn()
@@ -100,7 +100,7 @@ async function run () {
     assert.ok(h.notified[0].payload.body.includes('已注入提醒'))
   })
 
-  await check('observe 模式的通知正文为「仅记录」', async () => {
+  await check('observe 模式的通知正文为“仅记录”', async () => {
     const h = makeHarness({ intervention: 'observe', notifyEnabled: true }, loopChunks(200))
     await collect(h.stream)
     assert.equal(h.notified.length, 1)

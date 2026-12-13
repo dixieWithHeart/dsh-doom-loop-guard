@@ -1,4 +1,4 @@
-// 生成「推理循环摘录」markdown：只保留循环前的临界内容与循环开始后的原始片段。
+// 生成“推理循环摘录”markdown：只保留循环前的临界内容与循环开始后的原始片段。
 //
 // 用法：node tools\export-loop-post.mjs <zcode_all.jsonl> <sessions.json> <out.md> [每会话条数(0=全部)]
 import { readFileSync, writeFileSync } from 'node:fs'
@@ -62,7 +62,7 @@ function headBefore (text, cut, minChars) {
   return clip(text, start, cut)
 }
 
-/** 把连续重复的短片段折叠成「×N」，保留循环形态但不刷屏。 */
+/** 把连续重复的短片段折叠成“×N”，保留循环形态但不刷屏。 */
 function foldRepeat (segment) {
   const parts = segment.split(/(?<=[。！？\n])/)
   const out = []

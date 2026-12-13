@@ -1,4 +1,4 @@
-// 只输出「loop-rescue 命中、本插件未命中」的完整片段，用于人工判定是否真循环
+// 只输出“loop-rescue 命中、本插件未命中”的完整片段，用于人工判定是否真循环
 import { readFileSync, writeFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 
