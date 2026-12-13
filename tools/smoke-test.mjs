@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 import { DEFAULTS } from '../src/constants.js'
-import { detect, measure, stripCode } from '../src/detect.js'
+import { cutIndex, detect, measure, stripCode } from '../src/detect.js'
 
 const limits = { ...DEFAULTS }
 const hostSource = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
@@ -119,12 +119,48 @@ check('全角问号同样计入', () => {
   assert.equal(f.stats.punctChar, '？')
 })
 
+// 阳性 4：token 级重复（issue #1）：没有全角标点可切，整段是一条超长短句
+const tokenLoop = 'Hmm: hmm: '.repeat(200) + 'hmm.'
+check('token 级重复被判为 ngram', () => {
+  const f = detect(stripCode(tokenLoop), limits)
+  assert.equal(f.collapsed, true)
+  assert.equal(f.kind, 'ngram')
+  assert.equal(f.confidence, 'high')
+  assert.ok(f.stats.ngramCount >= 8)
+  assert.ok(f.stats.maxNgramSpan >= 120)
+})
+
+check('无分隔符的纯单元重复被判为 ngram', () => {
+  const f = detect(stripCode('mm: h'.repeat(463)), limits)
+  assert.equal(f.kind, 'ngram')
+  assert.ok(f.stats.ngramCount >= 100)
+})
+
+check('ngram 次数边界：40 字符 × 7 不命中，× 8 命中', () => {
+  const unit = 'abcdefghijklmnopqrstuvwxyz0123456789ABCD'
+  assert.notEqual(detect(stripCode(unit.repeat(7)), limits).kind, 'ngram')
+  assert.equal(detect(stripCode(unit.repeat(8)), limits).kind, 'ngram')
+})
+
+check('cutIndex 对 ngram 返回重复起点', () => {
+  const text = '前缀说明。' + 'mm: h'.repeat(463)
+  const f = detect(text, limits)
+  const cut = cutIndex(text, f, 0)
+  assert.ok(cut >= 5 && cut < text.length, `截断点应在重复段起点附近，实际 ${cut}`)
+})
+
+check('代码块里的重复行被剥离后不误报 ngram', () => {
+  const block = '```js\n' + '    return false\n'.repeat(20) + '```\n结论不变。'
+  assert.equal(detect(stripCode(block), limits).collapsed, false)
+})
+
 // 指标本身
 check('measure 返回预期字段', () => {
   const m = measure('短句。')
   assert.equal(m.collapsed, false)
   assert.equal(typeof m.stats.maxDashRun, 'number')
   assert.equal(typeof m.stats.shortRepeatRatio, 'number')
+  assert.equal(typeof m.stats.maxNgramSpan, 'number')
 })
 
 console.log(`\n${passed} 项断言全部通过`)

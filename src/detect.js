@@ -31,6 +31,23 @@ const WINDOW_CHARS = 800
 const WINDOW_STEP = 400
 
 /**
+ * n-gram 重复：任意 3-40 字符单元连续重复。
+ *
+ * 旧模型只认「全角标点切出的短句」与「全角符号连打」，`Hmm: hmm: …` 这类
+ * 拉丁字母 token 退化会被当成一条超长短句，整段漏报。n-gram 不依赖分隔符，
+ * 作为独立强信号补上这块盲区。
+ */
+const NGRAM_UNIT_MIN = 3
+const NGRAM_UNIT_MAX = 40
+const NGRAM_MIN_REPEATS = 8
+const NGRAM_MIN_SPAN = 120
+/** 单次扫描上限：报告侧可能有数兆字符，只扫尾部窗口，避免全量朴素扫描。 */
+const NGRAM_SCAN_CHARS = 8000
+const NGRAM_SCAN_STEP = 7600
+/** 单元必须含文字或数字；纯符号连打由 DASH_RUN / PAREN_RUN / PUNCT_RUN 负责。 */
+const NGRAM_WORDLIKE = /[\p{L}\p{N}]/u
+
+/**
  * 单个窗口内的重复短句统计。
  * minGap 是同一短句相邻两次出现的最小字符距离：卡死循环时它只有几个字符，
  * 列表推进时每项之间隔着正文，因而明显更大。
@@ -75,6 +92,83 @@ function ratioOf (chunk) {
 }
 
 /**
+ * 在一个窗口内找最长的连续 n-gram 重复。
+ * @param {string} chunk
+ * @param {number} unitMin
+ * @param {number} unitMax
+ * @param {number} minRepeats
+ * @param {number} minSpan
+ * @returns {{span:number, unit:string, count:number, index:number}}
+ */
+function ngramRunInChunk (chunk, unitMin, unitMax, minRepeats, minSpan) {
+  let best = { span: 0, unit: '', count: 0, index: 0 }
+  if (chunk.length < unitMin * minRepeats) return best
+
+  // 用 3 字符种子做哈希，只追踪「同一 hash 连续等距出现」的候选。
+  // 单元长度就是相邻出现的距离；正常文本里同一 3-gram 的距离不固定，
+  // run 很快重置，只有真正的重复段能累积到阈值。
+  const seen = new Map()
+  for (let i = 0; i + 3 <= chunk.length; i++) {
+    const h = (chunk.charCodeAt(i) << 16) ^ (chunk.charCodeAt(i + 1) << 8) ^ chunk.charCodeAt(i + 2)
+    const st = seen.get(h)
+    if (st === undefined) {
+      seen.set(h, { last: i, run: 1, step: 0, start: i })
+      continue
+    }
+    const d = i - st.last
+    if (st.run >= 2 && d === st.step && d >= unitMin && d <= unitMax) {
+      st.run++
+    } else {
+      st.run = 2
+      st.step = d
+      st.start = st.last
+    }
+    st.last = i
+    if (st.run < minRepeats || st.step < unitMin || st.step > unitMax) continue
+    const span = (st.run - 1) * st.step + 3
+    if (span < minSpan || span <= best.span) continue
+    const unit = chunk.slice(st.start, st.start + st.step)
+    // 哈希碰撞防护：首两段必须逐字符相同，且单元要含文字或数字
+    if (!NGRAM_WORDLIKE.test(unit)) continue
+    if (!chunk.startsWith(unit, st.start + st.step)) continue
+    if (!chunk.startsWith(unit, st.start + 2 * st.step)) continue
+    best = { span, unit, count: st.run, index: st.start }
+  }
+  return best
+}
+
+/**
+ * 扫一段文本里的连续 n-gram 重复，只取跨度最大的一段。
+ * 超长文本按窗口分段，段间留出足量重叠，避免重复段被边界切断。
+ * @param {string} text
+ * @param {object} [limits]
+ * @returns {{span:number, unit:string, count:number, index:number}}
+ */
+export function ngramRun (text, limits = {}) {
+  const src = typeof text === 'string' ? text : ''
+  const unitMin = Number(limits.ngramUnitMin) > 0 ? Number(limits.ngramUnitMin) : NGRAM_UNIT_MIN
+  const unitMax = Number(limits.ngramUnitMax) > 0 ? Number(limits.ngramUnitMax) : NGRAM_UNIT_MAX
+  const minRepeats = Number(limits.ngramMinRepeats) > 0 ? Number(limits.ngramMinRepeats) : NGRAM_MIN_REPEATS
+  const minSpan = Number(limits.ngramMinSpan) > 0 ? Number(limits.ngramMinSpan) : NGRAM_MIN_SPAN
+  let best = { span: 0, unit: '', count: 0, index: 0 }
+  if (src.length < unitMin * minRepeats) return best
+
+  for (let offset = 0; offset < src.length; offset += NGRAM_SCAN_STEP) {
+    const chunk = src.slice(offset, offset + NGRAM_SCAN_CHARS)
+    const local = ngramRunInChunk(chunk, unitMin, unitMax, minRepeats, minSpan)
+    if (local.span > best.span) best = { ...local, index: offset + local.index }
+    if (offset + NGRAM_SCAN_CHARS >= src.length) break
+  }
+  return best
+}
+
+/** 把重复单元压成一行短文本，供 detail / 禁列表使用。 */
+function previewUnit (unit) {
+  const clean = String(unit).replace(/\s+/g, ' ').trim()
+  return clean.length > 40 ? `${clean.slice(0, 40)}…` : clean
+}
+
+/**
  * @typedef {object} Findings
  * @property {boolean} collapsed 是否有任何信号（high 或 low）
  * @property {'high'|'low'|null} confidence 信号强度
@@ -86,9 +180,10 @@ function ratioOf (chunk) {
 /**
  * 测一条自然语言文本的循环指标。
  * @param {string} text 已剥离代码块的文本
+ * @param {object} [limits] 可选，见 constants.js DEFAULTS；只用到 ngram* 覆盖项
  * @returns {Findings}
  */
-export function measure (text) {
+export function measure (text, limits = {}) {
   const src = typeof text === 'string' ? text : ''
   const stats = {
     chars: src.length,
@@ -100,9 +195,17 @@ export function measure (text) {
     worstCount: 0,
     repeatedShortChars: 0,
     shortRepeatRatio: 0,
-    minRepeatGap: 0
+    minRepeatGap: 0,
+    maxNgramSpan: 0,
+    ngramUnit: '',
+    ngramCount: 0
   }
   if (!src) return { collapsed: false, confidence: null, kind: null, detail: '', stats }
+
+  const ngram = ngramRun(src, limits)
+  stats.maxNgramSpan = ngram.span
+  stats.ngramUnit = ngram.unit
+  stats.ngramCount = ngram.count
 
   for (const m of src.matchAll(DASH_RUN)) {
     if (m[0].length > stats.maxDashRun) stats.maxDashRun = m[0].length
@@ -142,7 +245,7 @@ export function measure (text) {
  * @returns {Findings}
  */
 export function detect (text, limits) {
-  const findings = measure(text)
+  const findings = measure(text, limits)
   const { stats } = findings
   const dashHigh = Number(limits?.maxDashRun) || 0
   const parenHigh = Number(limits?.maxParenRun) || 0
@@ -152,6 +255,8 @@ export function detect (text, limits) {
   const minCount = Number(limits?.shortSentenceRepeat) || 0
   const maxGap = Number(limits?.maxRepeatGap) || 0
   const ratio = Number(limits?.shortRepeatRatio) || 0
+  const ngramRepeats = Number(limits?.ngramMinRepeats) > 0 ? Number(limits.ngramMinRepeats) : NGRAM_MIN_REPEATS
+  const ngramSpan = Number(limits?.ngramMinSpan) > 0 ? Number(limits.ngramMinSpan) : NGRAM_MIN_SPAN
 
   // 强信号：极端符号填充
   if (dashHigh > 0 && stats.maxDashRun >= dashHigh) {
@@ -183,6 +288,16 @@ export function detect (text, limits) {
       confidence: 'high',
       kind: 'loop',
       detail: `短句“${stats.worstSentence}”重复 ${stats.worstCount} 次、间隔 ${stats.minRepeatGap} 字符（阈值：${minCount} 次 / ${maxGap} 字符 / 占比 ${(ratio * 100).toFixed(0)}%）`
+    }
+  }
+  // 强信号：任意单元连续重复（token 级退化，不依赖标点切分）
+  if (stats.ngramCount >= ngramRepeats && stats.maxNgramSpan >= ngramSpan) {
+    return {
+      ...findings,
+      collapsed: true,
+      confidence: 'high',
+      kind: 'ngram',
+      detail: `重复单元“${previewUnit(stats.ngramUnit)}”连续 ${stats.ngramCount} 次、跨度 ${stats.maxNgramSpan} 字符（阈值 ${ngramRepeats} 次 / ${ngramSpan} 字符）`
     }
   }
   // 中信号：符号填充但量级不够，只进报告
@@ -245,6 +360,11 @@ export function cutIndex (text, finding, from = 0) {
       if (m[0].length > best.len) best = { len: m[0].length, index: m.index }
     }
     if (best.len > 0) return start + best.index
+  }
+
+  if (finding && finding.kind === 'ngram') {
+    const best = ngramRun(sub)
+    if (best.span > 0) return start + best.index
   }
 
   const sentence = stats.worstSentence

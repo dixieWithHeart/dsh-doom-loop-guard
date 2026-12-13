@@ -22,6 +22,10 @@ function bannedOf (finding) {
   if (finding.kind === 'symbol') {
     return finding.stats.maxDashRun > 0 ? '——**（破折号/加粗交替填充）' : '（（（（（（（连续左括号）'
   }
+  if (finding.kind === 'ngram') {
+    const unit = String(finding.stats?.ngramUnit || '').replace(/\s+/g, ' ').trim().slice(0, 40)
+    return unit ? `“${unit}”（重复单元）` : '（重复单元）'
+  }
   return finding.stats.worstSentence || '（重复短句）'
 }
 
@@ -37,7 +41,9 @@ function nudgeText (options, finding, percent) {
     ? options.reminderText
     : '【Doom Loop Guard】检测到输出在原地重复：{detail}。请停止重复，先复述问题，再给出单一行动或提问。'
   const base = template
-    .replaceAll('{kind}', finding.kind === 'symbol' ? '符号崩坏' : '低信息循环')
+    .replaceAll('{kind}', finding.kind === 'symbol'
+      ? '符号崩坏'
+      : finding.kind === 'ngram' ? '单元重复' : '低信息循环')
     .replaceAll('{detail}', detailWithPressure(finding, percent))
   if (!options.banList) return base
   return `${base}\n下一段输出禁止再次出现：${bannedOf(finding)}`

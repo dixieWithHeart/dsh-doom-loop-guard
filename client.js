@@ -83,6 +83,7 @@ window.__ModuleLoader__.load({
         'stat.maxDoom': '最高 doom',
         lastHit: '最近命中：{time} · {kind} · 注入 {inject}',
         'kind.symbol': '符号填充',
+        'kind.ngram': '单元重复',
         'kind.phrase': '短句循环',
         'inject.ok': '成功',
         'inject.noAgent': '未找到 agent',
@@ -152,6 +153,7 @@ window.__ModuleLoader__.load({
         'stat.maxDoom': 'Peak doom',
         lastHit: 'Last hit: {time} · {kind} · injected {inject}',
         'kind.symbol': 'Symbol padding',
+        'kind.ngram': 'Unit repetition',
         'kind.phrase': 'Phrase repeat',
         'inject.ok': 'ok',
         'inject.noAgent': 'no agent',
@@ -762,7 +764,9 @@ window.__ModuleLoader__.load({
                 ? h('div', { style: S.hint },
                   t('lastHit', {
                     time: new Date(snap.lastEvent.at).toLocaleTimeString(),
-                    kind: snap.lastEvent.kind === 'symbol' ? t('kind.symbol') : t('kind.phrase'),
+                    kind: snap.lastEvent.kind === 'symbol'
+                      ? t('kind.symbol')
+                      : snap.lastEvent.kind === 'ngram' ? t('kind.ngram') : t('kind.phrase'),
                     inject: INJECT_KEY[snap.lastEvent.inject] ? t(INJECT_KEY[snap.lastEvent.inject]) : '—'
                   }))
                 : null,
