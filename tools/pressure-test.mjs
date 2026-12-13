@@ -3,7 +3,6 @@ import assert from 'node:assert/strict'
 
 import { DEFAULTS } from '../src/constants.js'
 import { PRESSURE_KEY, createPressureProjection, readPressure, scaleLimits, sensitivityFactor } from '../src/pressure.js'
-import { doomOf } from '../src/report.js'
 
 let passed = 0
 function check (name, fn) {
@@ -81,15 +80,6 @@ check('readPressure 计算占用率', () => {
 check('readPressure 缺数据返回 null', () => {
   assert.equal(readPressure(null, {}), null)
   assert.equal(readPressure({ stateOf: () => null }, {}), null)
-})
-
-check('doom 分公式', () => {
-  assert.equal(doomOf([], 100, 0), 0)
-  assert.equal(doomOf([{ confidence: 'high' }], 200, 1), 2)
-  assert.equal(doomOf(Array.from({ length: 10 }, () => ({ confidence: 'high' })), 10, 3), 100)
-  // 中信号按 0.4 计：1 条 low 在 10 条推理里 → 0.04 * 400 = 16
-  assert.equal(doomOf([{ confidence: 'low' }], 10, 0), 16)
-  assert.equal(doomOf([], 0, 0), 0)
 })
 
 console.log(`\n${passed} 项上下文敏感度断言通过`)

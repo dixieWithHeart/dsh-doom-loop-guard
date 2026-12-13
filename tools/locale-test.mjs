@@ -9,17 +9,21 @@ const FILE = process.argv[2] || fileURLToPath(new URL('../client.js', import.met
 
 const STATE = {
   version: '9.9.9',
-  settings: { enabled: true, preset: 'standard', intervention: 'nudge', warnAbovePercent: 0, soundEnabled: true, reportDays: 7 },
-  lastEvent: { at: '2026-11-09T05:00:00.000Z', kind: 'symbol', inject: 'ok' }
-}
-
-const REPORT = {
-  ok: true,
-  scanned: 653,
-  totalCollapsedSessions: 2,
-  totalHits: 33,
-  maxDoom: 88,
-  sessions: [{ id: 's1', cwd: 'D:\\demo', doom: 88, collapsedCount: 33, reasoningCount: 258, hits: [] }]
+  settings: { enabled: true, preset: 'standard', intervention: 'nudge', warnAbovePercent: 0, soundEnabled: true },
+  events: [{
+    at: '2026-11-09T05:00:00.000Z',
+    kind: 'symbol',
+    mode: 'nudge',
+    inject: 'ok',
+    sessionId: 'session-abcdef',
+    title: 'Demo session',
+    project: 'myDSH',
+    percent: 42,
+    chars: 1200,
+    detail: 'Dash run 900 chars (threshold 800)',
+    text: 'reminder text',
+    excerpt: 'excerpt'
+  }]
 }
 
 let loaded = null
@@ -35,7 +39,7 @@ function makeReact () {
 }
 
 globalThis.window = { __ModuleLoader__: { load: (m) => { loaded = m } }, setTimeout: (fn) => { if (typeof fn === 'function') fn(); return 0 } }
-globalThis.fetch = async (url) => ({ ok: true, status: 200, json: async () => (String(url).includes('/report') ? REPORT : STATE) })
+globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => STATE })
 globalThis.document = { hidden: false, addEventListener: () => {}, removeEventListener: () => {} }
 globalThis.setInterval = () => 0
 globalThis.clearInterval = () => {}
@@ -59,26 +63,17 @@ function texts (node, out = [], depth = 0) {
   if (node === null || node === undefined || depth > 30) return out
   if (typeof node === 'string' || typeof node === 'number') { out.push(String(node)); return out }
   if (Array.isArray(node)) { for (const c of node) texts(c, out, depth + 1); return out }
-  if (typeof node.type === 'function') { texts(node.type(node.props || {}), out, depth + 1); return out }
+  if (typeof node.type === 'function') {
+    // 变参 children 不在 props 里；函数组件统一从 props.children 读，这里补齐
+    const props = { ...(node.props || {}) }
+    if (Array.isArray(node.children) && node.children.length > 0) {
+      props.children = node.children.length === 1 ? node.children[0] : node.children
+    }
+    texts(node.type(props), out, depth + 1)
+    return out
+  }
   if (node.children) { for (const c of node.children) texts(c, out, depth + 1) }
   return out
-}
-
-/** 在渲染树里找文字匹配、且带 onClick 的按钮（用于触发"扫描"）。 */
-function findButton (node, labelText, depth = 0) {
-  if (!node || typeof node !== 'object' || depth > 30) return null
-  if (Array.isArray(node)) {
-    for (const c of node) { const hit = findButton(c, labelText, depth + 1); if (hit) return hit }
-    return null
-  }
-  if (typeof node.type === 'function') return findButton(node.type(node.props || {}), labelText, depth + 1)
-  if (node.type === 'button' && node.props && typeof node.props.onClick === 'function') {
-    if (texts(node).includes(labelText)) return node
-  }
-  if (node.children) {
-    for (const c of node.children) { const hit = findButton(c, labelText, depth + 1); if (hit) return hit }
-  }
-  return null
 }
 
 /** 假 locale 服务：语义对齐宿主 translate（当前语言 → en → 键名，{name} 插值）。 */
@@ -185,28 +180,23 @@ function makeCtx (locale) {
   check('中文界面：导航与正文为中文', () => {
     assert.equal(section.options.label(), '推理死循环防护')
     assert.ok(zhTexts.includes('防护等级'))
-    assert.ok(zhTexts.includes('历史报告'))
+    assert.ok(zhTexts.includes('防护记录'))
   })
   check('中文界面：显示六个音色', () => {
     for (const name of ['双脉冲', '三连', '急升', '刺音', '滴答', '交替']) {
       assert.ok(zhTexts.includes(name), name)
     }
   })
-  // 报告区只有在扫描之后才有数据，顺带覆盖扫描按钮
-  const scanButton = findButton(section.Component({}), '扫描')
-  check('中文界面：找到扫描按钮', () => assert.ok(scanButton))
-  scanButton.props.onClick()
-  await sleep(10)
-  const zhReportTexts = texts(section.Component({}))
-  check('中文界面：数字插值生效', () => {
-    const joined = zhReportTexts.join(' | ')
-    assert.ok(joined.includes('已扫描 653 个会话'), '实际：' + joined)
-    // 组件化后标签与数值是两个节点（基座 Slider 的 label + valueText），不再拼成“标签：值”
+  check('中文界面：防护记录与统计', () => {
+    const joined = zhTexts.join(' | ')
+    assert.ok(joined.includes('防护记录'), '实际：' + joined)
+    assert.ok(joined.includes('共 1 条'), '实际：' + joined)
+    assert.ok(joined.includes('记录条数'), '实际：' + joined)
+    assert.ok(joined.includes('提醒次数'), '实际：' + joined)
+    assert.ok(joined.includes('myDSH / Demo session'), '实际：' + joined)
     assert.ok(joined.includes('生效门槛'), '实际：' + joined)
-    assert.ok(zhReportTexts.includes('0%'), '实际：' + joined)
-    assert.ok(joined.includes('最近命中：'), '实际：' + joined)
+    assert.ok(zhTexts.includes('0%'), '实际：' + joined)
     assert.ok(joined.includes('符号填充'), '实际：' + joined)
-    assert.ok(joined.includes('注入 成功'), '实际：' + joined)
   })
 
   locale.setLocale('en')
@@ -214,7 +204,7 @@ function makeCtx (locale) {
   check('英文界面：导航与正文切到英文', () => {
     assert.equal(section.options.label(), 'Doom Loop Guard')
     assert.ok(enTexts.includes('Protection level'))
-    assert.ok(enTexts.includes('History report'))
+    assert.ok(enTexts.includes('Protection log'))
   })
   check('英文界面：不再残留中文正文', () => {
     const han = /[\u4e00-\u9fff]/
@@ -223,12 +213,12 @@ function makeCtx (locale) {
   })
   check('英文界面：数字插值生效', () => {
     const joined = enTexts.join(' | ')
-    assert.ok(joined.includes('Scanned 653 sessions'), '实际：' + joined)
+    assert.ok(joined.includes('1 entries'), '实际：' + joined)
     assert.ok(joined.includes('Activation threshold'), '实际：' + joined)
     assert.ok(enTexts.includes('0%'), '实际：' + joined)
-    assert.ok(joined.includes('Last hit:'), '实际：' + joined)
+    assert.ok(joined.includes('Entries'), '实际：' + joined)
+    assert.ok(joined.includes('myDSH / Demo session'), '实际：' + joined)
     assert.ok(joined.includes('Symbol padding'), '实际：' + joined)
-    assert.ok(joined.includes('injected ok'), '实际：' + joined)
   })
   check('英文界面：显示六个音色', () => {
     for (const name of ['Pulse', 'Triple', 'Rise', 'Sting', 'Ticks', 'Alarm']) {

@@ -1,8 +1,8 @@
 {
   "name": "dsh-doom-loop-guard",
-  "version": "1.5.0",
+  "version": "1.6.1",
   "type": "module",
-  "description": "检测推理中的重复循环（doom loop），命中时提醒、截断或响铃，并生成历史报告。",
+  "description": "检测推理中的重复循环（doom loop），命中时提醒、截断或响铃，并记录每次命中的会话、处置与原文。",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

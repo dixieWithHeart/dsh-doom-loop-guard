@@ -70,18 +70,22 @@ window.__ModuleLoader__.load({
         'notify.hint': '命中时弹一条桌面通知',
         'notify.on': '通知已开启',
         'notify.off': '通知已关闭',
-        report: '历史报告',
-        'report.scanned': '已扫描 {count} 个会话',
-        'report.notScanned': '未扫描',
-        'report.scanning': '扫描中…',
-        'report.scan': '扫描',
-        'report.empty': '还没有扫描结果',
-        'report.clean': '已扫描 {count} 个会话，没有发现循环',
-        'report.blocks': '{collapsed}/{reasoning} 块',
-        'stat.sessions': '命中会话',
-        'stat.hits': '命中条数',
-        'stat.maxDoom': '最高 doom',
-        lastHit: '最近命中：{time} · {kind} · 注入 {inject}',
+        'events.title': '防护记录',
+        'events.hint': '共 {count} 条；重启后仍保留',
+        'events.total': '记录条数',
+        'events.nudges': '提醒次数',
+        'events.clear': '清空记录',
+        'events.cleared': '记录已清空',
+        'events.clearFailed': '清空失败',
+        'events.filter.all': '全部',
+        'events.filter.nudge': '提醒',
+        'events.filter.cut': '截断',
+        'events.filter.observe': '仅记录',
+        'events.empty': '还没有命中记录。',
+        'events.unknownSession': '未知会话',
+        'events.percent': '命中时上下文 {percent}%',
+        'events.chars': '已输出 {chars} 字符',
+        'events.excerpt': '命中片段',
         'kind.symbol': '符号填充',
         'kind.ngram': '单元重复',
         'kind.phrase': '短句循环',
@@ -92,7 +96,6 @@ window.__ModuleLoader__.load({
         saved: '已保存',
         saveFailed: '保存失败',
         'err.host': '无法连接宿主路由',
-        'err.scan': '扫描失败',
         sep: '：'
       },
       en: {
@@ -140,18 +143,22 @@ window.__ModuleLoader__.load({
         'notify.hint': 'Shows a desktop notification on a hit',
         'notify.on': 'Notifications on',
         'notify.off': 'Notifications off',
-        report: 'History report',
-        'report.scanned': 'Scanned {count} sessions',
-        'report.notScanned': 'Not scanned',
-        'report.scanning': 'Scanning…',
-        'report.scan': 'Scan',
-        'report.empty': 'No scan results yet',
-        'report.clean': 'Scanned {count} sessions; no loops found',
-        'report.blocks': '{collapsed}/{reasoning} blocks',
-        'stat.sessions': 'Sessions hit',
-        'stat.hits': 'Hits',
-        'stat.maxDoom': 'Peak doom',
-        lastHit: 'Last hit: {time} · {kind} · injected {inject}',
+        'events.title': 'Protection log',
+        'events.hint': '{count} entries; kept across restarts',
+        'events.total': 'Entries',
+        'events.nudges': 'Nudges',
+        'events.clear': 'Clear log',
+        'events.cleared': 'Log cleared',
+        'events.clearFailed': 'Clear failed',
+        'events.filter.all': 'All',
+        'events.filter.nudge': 'Nudge',
+        'events.filter.cut': 'Cut',
+        'events.filter.observe': 'Record only',
+        'events.empty': 'No hits yet.',
+        'events.unknownSession': 'Unknown session',
+        'events.percent': 'Context at hit: {percent}%',
+        'events.chars': '{chars} chars emitted',
+        'events.excerpt': 'Excerpt',
         'kind.symbol': 'Symbol padding',
         'kind.ngram': 'Unit repetition',
         'kind.phrase': 'Phrase repeat',
@@ -162,13 +169,11 @@ window.__ModuleLoader__.load({
         saved: 'Saved',
         saveFailed: 'Save failed',
         'err.host': 'Cannot reach the host route',
-        'err.scan': 'Scan failed',
         sep: ': '
       }
     }
 
     /** lastEvent.inject 取值 → 字典键（未知值仍渲染破折号，保持原行为）。 */
-    const INJECT_KEY = { ok: 'inject.ok', 'no-agent': 'inject.noAgent', error: 'inject.error', none: 'inject.none' }
 
     /** 内置音色（与宿主 src/constants.js 的 SOUNDSETS 保持一致）。 */
     const SOUNDSETS = ['pulse', 'triple', 'rise', 'sting', 'ticks', 'alarm']
@@ -201,9 +206,7 @@ window.__ModuleLoader__.load({
       notifyEnabled: true,
       soundset: 'rise',
       soundCooldownMs: 5000,
-      soundPath: '',
-      reportDays: 7,
-      reportLimit: 20
+      soundPath: ''
     }
 
     // ═══ 2. store：轮询与写入 ══════════════════════════════════════════
@@ -212,10 +215,7 @@ window.__ModuleLoader__.load({
       error: null,
       version: '',
       settings: { ...DEFAULTS },
-      report: null,
-      lastEvent: null,
-      scanning: false,
-      scanError: null
+      events: []
     }
     const listeners = new Set()
     const emit = () => { for (const fn of listeners) fn(state) }
@@ -231,25 +231,10 @@ window.__ModuleLoader__.load({
           error: null,
           version: j.version || '',
           settings: { ...DEFAULTS, ...(j.settings || {}) },
-          lastEvent: j.lastEvent || null
+          events: Array.isArray(j.events) ? j.events : (j.lastEvent ? [j.lastEvent] : [])
         }
       } catch (e) {
         state = { ...state, loading: false, error: (e && e.message) || t('err.host') }
-      }
-      emit()
-    }
-
-    async function refreshReport () {
-      state = { ...state, scanning: true, scanError: null }
-      emit()
-      try {
-        const days = state.settings.reportDays || 7
-        const r = await fetch(API + '/report?days=' + encodeURIComponent(days) + '&limit=20', { headers: { accept: 'application/json' } })
-        if (!r.ok) throw new Error('HTTP ' + r.status)
-        const j = await r.json()
-        state = { ...state, scanning: false, report: j, scanError: null }
-      } catch (e) {
-        state = { ...state, scanning: false, scanError: (e && e.message) || t('err.scan') }
       }
       emit()
     }
@@ -573,26 +558,107 @@ window.__ModuleLoader__.load({
       itemTitle: { fontSize: '13px', fontWeight: 500, fontFamily: C.mono, wordBreak: 'break-all', minWidth: 0 },
       itemMeta: { fontSize: '12px', color: C.dim, wordBreak: 'break-all' },
       itemDetail: { fontSize: '12px', color: C.dim, lineHeight: 1.5 },
+      injectText: {
+        margin: 0, padding: '6px 8px', fontSize: '12px', lineHeight: 1.55,
+        whiteSpace: 'pre-wrap', wordBreak: 'break-word', color: C.text,
+        background: C.surface, borderRadius: C.radiusSm
+      },
+      eventList: {
+        border: '1px solid ' + C.border,
+        borderRadius: C.radiusSm,
+        maxHeight: '320px',
+        overflowY: 'auto',
+        overflowX: 'hidden'
+      },
+      eventRow: {
+        display: 'flex',
+        alignItems: 'center',
+        gap: '8px',
+        width: '100%',
+        minWidth: 0,
+        background: 'transparent',
+        border: 0,
+        borderTop: '1px solid ' + C.border,
+        padding: '7px 10px',
+        cursor: 'pointer',
+        color: C.text,
+        textAlign: 'left'
+      },
+      eventFirst: { borderTop: 0 },
+      eventTime: { fontSize: '12px', color: C.dim, fontFamily: C.mono, flex: 'none' },
+      eventSession: {
+        fontSize: '12px',
+        fontFamily: C.mono,
+        flex: '0 1 240px',
+        minWidth: 0,
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap'
+      },
+      eventMeta: { fontSize: '12px', color: C.dim, fontFamily: C.mono, flex: 'none' },
+      eventSummary: {
+        fontSize: '12px',
+        color: C.dim,
+        flex: '1 1 120px',
+        minWidth: 0,
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap'
+      },
+      eventChevron: { fontSize: '11px', color: C.dim, flex: 'none' },
+      eventDetail: { display: 'grid', gap: '6px', padding: '2px 10px 10px' },
       stats: { display: 'flex', gap: '18px', flexWrap: 'wrap' },
     }
 
     // ═══ 4. 小组件 ═════════════════════════════════════════════════════
-    function ReportList ({ report }) {
-      if (!report) return h('div', { style: S.empty }, t('report.empty'))
-      if (!report.sessions || report.sessions.length === 0) {
-        return h('div', { style: S.empty }, t('report.clean', { count: report.scanned }))
+    /** 实时命中列表：会话、类型、处置、命中详情与注入原文。 */
+    function EventList ({ events }) {
+      const [openKey, setOpenKey] = useState(null)
+      if (!Array.isArray(events) || events.length === 0) return h('div', { style: S.empty }, t('events.empty'))
+      const modeLabel = {
+        observe: t('action.observe'),
+        nudge: t('action.nudge'),
+        'nudge-cap': t('action.nudge'),
+        cut: t('action.cut')
       }
-      const projectOf = (p) => (p || '').split(/[\\/]/).filter(Boolean).pop() || ''
-      return h('div', { style: S.list },
-        report.sessions.map((s, i) => h('div', { key: s.id + i, style: S.item },
-          h('div', { style: S.itemHead },
-            h('span', { style: S.itemTitle }, s.title || projectOf(s.cwd) || s.id),
-            h('span', { style: S.badge }, 'doom ' + (s.doom === undefined ? '—' : s.doom)),
-            h('span', { style: S.badge }, t('report.blocks', { collapsed: s.collapsedCount, reasoning: s.reasoningCount }))
-          ),
-          h('div', { style: S.itemMeta }, projectOf(s.cwd) + ' · ' + (s.cwd || '')),
-          s.hits && s.hits[0] ? h('div', { style: S.itemDetail }, s.hits[0].detail) : null
-        ))
+      const kindLabel = (kind) => kind === 'symbol'
+        ? t('kind.symbol')
+        : kind === 'ngram' ? t('kind.ngram') : t('kind.phrase')
+      const shortId = (id) => {
+        const value = String(id)
+        return value.startsWith('session-') ? value.slice(8, 16) : value.slice(0, 8)
+      }
+      return h('div', { style: S.eventList },
+        events.slice(0, 50).map((e, i) => {
+          const key = String(e.at || '') + i
+          const sessionName = e.title || (e.sessionId ? shortId(e.sessionId) : t('events.unknownSession'))
+          const label = e.project ? `${e.project} / ${sessionName}` : sessionName
+          const hover = e.cwd ? `${e.cwd}${e.sessionId ? ' · ' + e.sessionId : ''}` : sessionName
+          const open = openKey === key
+          return h('div', { key },
+            h('button', {
+              type: 'button',
+              style: i === 0 ? { ...S.eventRow, ...S.eventFirst } : S.eventRow,
+              'aria-expanded': open ? 'true' : 'false',
+              onClick: () => setOpenKey(open ? null : key)
+            },
+              h('span', { style: S.eventTime }, e.at ? new Date(e.at).toLocaleTimeString() : '—'),
+              h('span', { style: S.eventSession, title: hover }, label),
+              h('span', { style: S.badge }, kindLabel(e.kind)),
+              h('span', { style: S.badge }, modeLabel[e.mode] || e.mode || '—'),
+              e.percent !== null && e.percent !== undefined
+                ? h('span', { style: S.eventMeta }, `${e.percent}%`)
+                : null,
+              h('span', { style: S.eventSummary }, e.detail || e.excerpt || ''),
+              h('span', { style: S.eventChevron }, open ? '▾' : '▸')
+            ),
+            open ? h('div', { style: S.eventDetail },
+              e.detail ? h('div', { style: S.itemDetail }, e.detail) : null,
+              e.excerpt ? h('div', { style: S.itemMeta }, t('events.excerpt') + t('sep') + e.excerpt) : null,
+              e.text ? h('pre', { style: S.injectText }, e.text) : null
+            ) : null
+          )
+        })
       )
     }
 
@@ -615,6 +681,7 @@ window.__ModuleLoader__.load({
       const snap = useStore()
       const s = snap.settings
       const [msg, setMsg] = useState(null)
+      const [eventFilter, setEventFilter] = useState('all')
 
       const apply = useCallback(async (patch, text) => {
         setMsg(null)
@@ -639,6 +706,24 @@ window.__ModuleLoader__.load({
           setMsg({ text: t('sound.testFailed'), bad: true })
         }
       }, [])
+
+      const clearEvents = useCallback(async () => {
+        try {
+          const r = await fetch(API + '/events/clear', { method: 'POST' })
+          const j = await r.json()
+          state = { ...state, events: Array.isArray(j.events) ? j.events : [] }
+          emit()
+          setMsg({ text: j.ok ? t('events.cleared') : t('events.clearFailed'), bad: !j.ok })
+        } catch {
+          setMsg({ text: t('events.clearFailed'), bad: true })
+        }
+      }, [])
+
+      const filteredEvents = snap.events.filter((e) => {
+        if (eventFilter === 'all') return true
+        if (eventFilter === 'nudge') return e.mode === 'nudge' || e.mode === 'nudge-cap'
+        return e.mode === eventFilter
+      })
 
       const presetLabel = {
         relaxed: t('level.relaxed'),
@@ -741,35 +826,35 @@ window.__ModuleLoader__.load({
           }),
 
           h(Card, {
-            title: t('report'),
+            title: t('events.title'),
             children: [
-              h(Row, {
-                title: t('report'),
-                desc: snap.report ? t('report.scanned', { count: snap.report.scanned }) : t('report.notScanned'),
-                control: h('button', {
+              h('div', { style: S.hint }, t('events.hint', { count: snap.events.length })),
+              h(Inline, { gap: '18px' },
+                h(Stat, { label: t('events.total'), value: String(snap.events.length) }),
+                h(Stat, {
+                  label: t('events.nudges'),
+                  value: String(snap.events.filter((e) => e.mode === 'nudge' || e.mode === 'nudge-cap').length)
+                })
+              ),
+              h(Inline, { gap: '8px' },
+                h(ChipGroup, {
+                  value: eventFilter,
+                  options: [
+                    ['all', t('events.filter.all')],
+                    ['nudge', t('events.filter.nudge')],
+                    ['cut', t('events.filter.cut')],
+                    ['observe', t('events.filter.observe')]
+                  ],
+                  onChange: (value) => setEventFilter(value)
+                }),
+                h('button', {
                   type: 'button',
                   style: S.link,
-                  disabled: snap.scanning,
-                  onClick: () => refreshReport()
-                }, snap.scanning ? t('report.scanning') : t('report.scan'))
-              }),
-              snap.scanError ? h(StatusLine, { state: 'error', text: snap.scanError }) : null,
-              h(Inline, { gap: '18px' },
-                h(Stat, { label: t('stat.sessions'), value: snap.report ? String(snap.report.totalCollapsedSessions || 0) : '—' }),
-                h(Stat, { label: t('stat.hits'), value: snap.report ? String(snap.report.totalHits || 0) : '—' }),
-                h(Stat, { label: t('stat.maxDoom'), value: snap.report ? String(snap.report.maxDoom || 0) : '—' })
+                  disabled: snap.events.length === 0,
+                  onClick: clearEvents
+                }, t('events.clear'))
               ),
-              h(ReportList, { report: snap.report }),
-              snap.lastEvent
-                ? h('div', { style: S.hint },
-                  t('lastHit', {
-                    time: new Date(snap.lastEvent.at).toLocaleTimeString(),
-                    kind: snap.lastEvent.kind === 'symbol'
-                      ? t('kind.symbol')
-                      : snap.lastEvent.kind === 'ngram' ? t('kind.ngram') : t('kind.phrase'),
-                    inject: INJECT_KEY[snap.lastEvent.inject] ? t(INJECT_KEY[snap.lastEvent.inject]) : '—'
-                  }))
-                : null,
+              h(EventList, { events: filteredEvents }),
             ],
           }),
         ],

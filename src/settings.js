@@ -12,9 +12,7 @@ import { DEFAULTS, PRESETS, SETTINGS_FILENAME, SOUNDSETS } from './constants.js'
 const BOOLEAN_KEYS = ['enabled', 'remindOncePerAttempt', 'autoResume', 'banList', 'soundEnabled', 'notifyEnabled']
 const NUMBER_KEYS = {
   warnAbovePercent: { min: 0, max: 100, decimals: 0 },
-  soundCooldownMs: { min: 0, max: 600000, decimals: 0 },
-  reportDays: { min: 1, max: 3650, decimals: 0 },
-  reportLimit: { min: 1, max: 200, decimals: 0 }
+  soundCooldownMs: { min: 0, max: 600000, decimals: 0 }
 }
 const STRING_KEYS = ['soundPath']
 const ENUM_KEYS = {

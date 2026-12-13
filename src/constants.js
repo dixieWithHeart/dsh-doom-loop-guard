@@ -2,16 +2,13 @@
  * 配置契约的单一来源。所有可调值都能在 cordis.patch.yml 里覆盖，用户的 patch 层随升级保留。
  */
 
-export const VERSION = '1.5.0'
+export const VERSION = '1.6.1'
 
 /** 插件在会话事件、注入消息、HTTP 路由里使用的统一前缀。 */
 export const PLUGIN_ID = 'dsh-doom-loop-guard'
 
 /** 设置文件（落 ~/.dsh 下），与 patch 默认值合并。 */
 export const SETTINGS_FILENAME = `${PLUGIN_ID}.json`
-
-/** 工具名。 */
-export const TOOL_NAME = 'doom_loop_report'
 
 /** HTTP 路由前缀。 */
 export const ROUTE_PREFIX = `/api/${PLUGIN_ID}`
@@ -24,9 +21,9 @@ export const NOTICE_SOURCE_KIND = PLUGIN_ID
 
 /** 预设防护等级：用户只选档，不碰具体阈值。standard 为校准值（召回 100%、误报 0）。 */
 export const PRESETS = {
-  relaxed: { maxDashRun: 1200, maxParenRun: 300, shortSentenceRepeat: 20, maxRepeatGap: 6, shortRepeatRatio: 0.08 },
-  standard: { maxDashRun: 800, maxParenRun: 200, shortSentenceRepeat: 15, maxRepeatGap: 8, shortRepeatRatio: 0.05 },
-  sensitive: { maxDashRun: 500, maxParenRun: 120, shortSentenceRepeat: 10, maxRepeatGap: 12, shortRepeatRatio: 0.03 }
+  relaxed: { maxDashRun: 1200, maxParenRun: 300, shortSentenceRepeat: 20, maxRepeatGap: 6, shortRepeatRatio: 0.08, ngramMinRepeats: 12, ngramMinSpan: 240 },
+  standard: { maxDashRun: 800, maxParenRun: 200, shortSentenceRepeat: 15, maxRepeatGap: 8, shortRepeatRatio: 0.05, ngramMinRepeats: 8, ngramMinSpan: 160 },
+  sensitive: { maxDashRun: 500, maxParenRun: 120, shortSentenceRepeat: 10, maxRepeatGap: 12, shortRepeatRatio: 0.03, ngramMinRepeats: 6, ngramMinSpan: 80 }
 }
 
 /** 内置提示音（`assets/<name>.wav`）。风格统一为短、快、急、促，全部由 `tools/make_alerts.py` 合成。 */
@@ -54,6 +51,10 @@ export const DEFAULTS = {
   maxRepeatGap: 8,
   /** 重复短句占窗口字符的比例下限（防单句误报）。 */
   shortRepeatRatio: 0.05,
+  /** n-gram 强信号：同一单元至少连续重复几次。随 preset 变化（宽松 12 / 普通 8 / 敏感 6）。 */
+  ngramMinRepeats: 8,
+  /** n-gram 强信号：重复段的最小跨度（字符）。随 preset 变化（宽松 240 / 普通 160 / 敏感 80）。 */
+  ngramMinSpan: 160,
   /** 实时检测窗口（字符）。只保留尾部窗口，避免长推理占内存。 */
   windowChars: 4000,
   /** 同一 attempt 内每类形态最多提醒一次。 */
@@ -81,9 +82,5 @@ export const DEFAULTS = {
   /** 自定义音频路径；非空且文件存在时优先于 soundset。 */
   soundPath: '',
   /** 提醒文本。占位符 {kind} {detail}。 */
-  reminderText: '【Doom Loop Guard】检测到输出在原地重复：{detail}。请立即停止重复，按顺序做三件事：1）一句话复述当前要解决的问题；2）列出已确认的事实；3）给出下一步单一行动，或向用户提问。不要再展开新的分支。',
-  /** 事后扫描：默认只扫最近 N 天。 */
-  reportDays: 7,
-  /** 事后扫描：最多返回的会话数。 */
-  reportLimit: 20
+  reminderText: '【Doom Loop Guard】检测到输出在原地重复：{detail}。请立即停止重复，按顺序做三件事：1）一句话复述当前要解决的问题；2）列出已确认的事实；3）给出下一步单一行动，或向用户提问。不要再展开新的分支。'
 }

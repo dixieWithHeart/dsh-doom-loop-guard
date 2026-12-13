@@ -40,7 +40,7 @@ const WINDOW_STEP = 400
 const NGRAM_UNIT_MIN = 3
 const NGRAM_UNIT_MAX = 40
 const NGRAM_MIN_REPEATS = 8
-const NGRAM_MIN_SPAN = 120
+const NGRAM_MIN_SPAN = 160
 /** 单次扫描上限：报告侧可能有数兆字符，只扫尾部窗口，避免全量朴素扫描。 */
 const NGRAM_SCAN_CHARS = 8000
 const NGRAM_SCAN_STEP = 7600
@@ -125,7 +125,8 @@ function ngramRunInChunk (chunk, unitMin, unitMax, minRepeats, minSpan) {
     }
     st.last = i
     if (st.run < minRepeats || st.step < unitMin || st.step > unitMax) continue
-    const span = (st.run - 1) * st.step + 3
+    // 重复段总跨度 = 次数 × 单元长度（不是只算种子 3 字符）
+    const span = st.run * st.step
     if (span < minSpan || span <= best.span) continue
     const unit = chunk.slice(st.start, st.start + st.step)
     // 哈希碰撞防护：首两段必须逐字符相同，且单元要含文字或数字

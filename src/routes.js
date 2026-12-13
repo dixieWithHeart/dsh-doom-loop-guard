@@ -7,7 +7,6 @@
  */
 
 import { MAX_BODY_BYTES, ROUTE_PREFIX, VERSION } from './constants.js'
-import { buildReport, sessionsRoot } from './report.js'
 import { sanitize } from './settings.js'
 
 const JSON_HEADERS = { 'content-type': 'application/json', 'cache-control': 'no-store' }
@@ -21,7 +20,7 @@ async function readBody (req) {
   return body
 }
 
-export function createRoutes ({ getOptions, setOptions, persist, playSound, getEvents, log }) {
+export function createRoutes ({ getOptions, setOptions, persist, playSound, getEvents, clearEvents, log }) {
   return [
     {
       kind: 'exact',
@@ -57,24 +56,29 @@ export function createRoutes ({ getOptions, setOptions, persist, playSound, getE
           version: VERSION,
           settings: getOptions(),
           lastEvent: typeof getEvents === 'function' ? (getEvents()[0] || null) : null,
-          sessionsRoot: sessionsRoot()
+          events: typeof getEvents === 'function' ? getEvents().slice(0, 50) : []
         }))
       }
     },
     {
       kind: 'exact',
-      path: `${ROUTE_PREFIX}/report`,
+      path: `${ROUTE_PREFIX}/events/clear`,
       handler: async (req, res) => {
-        if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); res.end(); return }
-        const url = new URL(req.url || '/', 'http://localhost')
-        const options = { ...getOptions() }
-        const days = Number(url.searchParams.get('days'))
-        const limit = Number(url.searchParams.get('limit'))
-        if (Number.isFinite(days) && days > 0) options.reportDays = Math.min(3650, days)
-        if (Number.isFinite(limit) && limit > 0) options.reportLimit = Math.min(200, limit)
-        const report = await buildReport(options, log)
+        if (req.method !== 'POST') { res.writeHead(405); res.end(); return }
+        let ok = false
+        try {
+          if (typeof clearEvents === 'function') {
+            clearEvents()
+            ok = true
+          }
+        } catch (error) {
+          log.warn(`events clear failed: ${error instanceof Error ? error.message : String(error)}`)
+        }
         res.writeHead(200, JSON_HEADERS)
-        res.end(JSON.stringify({ ok: true, ...report }))
+        res.end(JSON.stringify({
+          ok,
+          events: typeof getEvents === 'function' ? getEvents().slice(0, 50) : []
+        }))
       }
     },
     {

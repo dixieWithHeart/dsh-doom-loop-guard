@@ -13,6 +13,7 @@
 
 import { cutIndex, detect, stripCode } from './detect.js'
 import { readPressure, scaleLimits, sensitivityFactor } from './pressure.js'
+import { randomUUID } from 'node:crypto'
 
 /** 两次检测之间的最小新增字符数，避免每个 token 都跑一次正则。 */
 const CHECK_STEP = 200
@@ -57,6 +58,19 @@ function _cutText (options, finding, cut) {
 }
 
 /**
+ * 构造会话日志能校验通过的 user 消息。
+ * v4 持久化要求消息带 id 与 role；只传 content/source 会让整份会话在加载时被判损坏。
+ */
+function noticeMessage (text, source) {
+  return {
+    id: randomUUID(),
+    role: 'user',
+    content: [{ type: 'text', text }],
+    source,
+  }
+}
+
+/**
  * @param {import('cordis').Context} ctx 插件上下文
  * @param {() => object} getOptions 读取当前生效设置
  * @param {{info:Function,warn:Function}} log
@@ -65,17 +79,29 @@ function _cutText (options, finding, cut) {
  */
 export function attachLive (ctx, getOptions, log, projections, sound, sink, notifier) {
   const states = new WeakMap()
-  const events = sink && Array.isArray(sink.events) ? sink.events : []
+  const store = sink && typeof sink.add === 'function' ? sink : null
+  /** 会话标题：给提醒、通知与设置页的“最近事件”提供可读的对话标识。 */
+  const titles = new Map()
+  const offTitle = typeof ctx.on === 'function'
+    ? ctx.on('session/title', (session, event) => {
+        try {
+          const id = session && session.id
+          const title = event && event.data && typeof event.data.title === 'string' ? event.data.title : null
+          if (typeof id !== 'string' || !title) return
+          titles.set(id, title)
+          if (titles.size > 200) titles.delete(titles.keys().next().value)
+        } catch { /* 诊断不参与主流程 */ }
+      })
+    : null
   const record = (entry) => {
     try {
-      events.unshift({ at: Date.now(), ...entry })
-      if (events.length > 20) events.pop()
+      if (store) store.add(entry)
     } catch { /* 诊断不参与主流程 */ }
   }
   const stateOf = (agent) => {
     let s = states.get(agent)
     if (s === undefined) {
-      s = { consecutiveCuts: 0 }
+      s = { consecutiveCuts: 0, generation: 0 }
       states.set(agent, s)
     }
     return s
@@ -93,31 +119,36 @@ export function attachLive (ctx, getOptions, log, projections, sound, sink, noti
       return
     }
     Promise.resolve(idle).then(() => {
-      if (generation !== requestGeneration) return
+      if (stateOf(agent).generation !== generation) return
       if (agent.inbox && agent.inbox.hasPending) return
-      agent.followup({
-        content: [{ type: 'text', text: '继续。上一段输出因连续重复被截断，请直接给出结论与下一步行动。' }],
-        source: { kind: 'dsh-doom-loop-guard', form: 'notice', summary: '已截断循环，继续' }
-      })
+      agent.followup(noticeMessage(
+        '继续。上一段输出因连续重复被截断，请直接给出结论与下一步行动。',
+        { kind: 'dsh-doom-loop-guard', form: 'notice', summary: '已截断循环，继续' },
+      ))
       log.info('resumed after cut')
     }).catch((error) => {
       log.warn(`resume failed: ${error instanceof Error ? error.message : String(error)}`)
     })
   }
 
-  /** 请求代数：cut 后若已有新请求，续跑作废。 */
-  let requestGeneration = 0
-
   const off = ctx.on('llm/stream', (options, next) => {
     try {
       const sessionId = options && options.sessionId
-      const generation = ++requestGeneration
       if (!sessionId) return next()
 
       const settings = getOptions()
       if (!settings.enabled) return next()
 
       const agent = agents && typeof agents.get === 'function' ? agents.get(sessionId) : undefined
+      // 请求代数按 agent 隔离：另一个会话的流不能取消本会话的续跑。
+      const generation = agent ? ++stateOf(agent).generation : 0
+      const sessionTitle = titles.get(sessionId) || null
+      const sessionLabel = sessionTitle || String(sessionId).slice(0, 8)
+      // 项目目录在 session.header.cwd（Session 本身没有 cwd 字段）；记录里存全路径，界面只显示末段目录名。
+      const cwd = agent && agent.session && agent.session.header && typeof agent.session.header.cwd === 'string'
+        ? agent.session.header.cwd
+        : ''
+      const project = cwd.split(/[\\/]/).filter(Boolean).pop() || ''
       const pressure = agent ? readPressure(projections, agent.session) : null
       const percent = pressure ? pressure.percent : null
       const mode = settings.intervention || 'nudge'
@@ -171,6 +202,12 @@ export function attachLive (ctx, getOptions, log, projections, sound, sink, noti
           }
 
           warned.add(hit.kind)
+          const hitBlock = open.get(hitIndex)
+          const excerpt = hitBlock
+            ? hitBlock.text.slice(-240).replace(/\s+/g, ' ').trim()
+            : ''
+          const chars = hitBlock ? hitBlock.text.length : 0
+          const preset = settings.preset || 'standard'
           if (sound) {
             try {
               sound.play(settings)
@@ -180,16 +217,18 @@ export function attachLive (ctx, getOptions, log, projections, sound, sink, noti
           }
           if (notifier) {
             try {
-              const kindLabel = hit.kind === 'symbol' ? '符号填充' : '短句循环'
+              const kindLabel = hit.kind === 'symbol'
+                ? '符号填充'
+                : hit.kind === 'ngram' ? '单元重复' : '短句循环'
               const modeLabel = mode === 'observe' ? '仅记录' : mode === 'cut' ? '已截断' : '已注入提醒'
-              notifier.notify(settings, { title: '推理死循环', body: `${kindLabel} · ${modeLabel}` })
+              notifier.notify(settings, { title: '推理死循环', body: `${kindLabel} · ${modeLabel} · ${sessionLabel}` })
             } catch (error) {
               log.warn(`notify failed: ${error instanceof Error ? error.message : String(error)}`)
             }
           }
 
           if (mode === 'observe') {
-            record({ kind: hit.kind, detail: hit.detail, mode: 'observe', agent: Boolean(agent), inject: 'none', percent })
+            record({ kind: hit.kind, detail: hit.detail, mode: 'observe', agent: Boolean(agent), inject: 'none', percent, sessionId, title: sessionTitle, cwd, project, excerpt, chars, preset })
             log.info(`doom loop observed (${hit.kind}): ${hit.detail}`)
             yield chunk
             continue
@@ -200,17 +239,18 @@ export function attachLive (ctx, getOptions, log, projections, sound, sink, noti
             let injected = 'no-agent'
             if (agent) {
               try {
-                agent.inject({
-                  content: [{ type: 'text', text }],
-                  source: { kind: 'dsh-doom-loop-guard', form: 'notice', summary: text.slice(0, 120) }
-                })
+                agent.inject(noticeMessage(text, {
+                  kind: 'dsh-doom-loop-guard',
+                  form: 'notice',
+                  summary: text.slice(0, 120),
+                }))
                 injected = 'ok'
               } catch (error) {
                 injected = 'error'
                 log.warn(`inject failed: ${error instanceof Error ? error.message : String(error)}`)
               }
             }
-            record({ kind: hit.kind, detail: hit.detail, mode: 'nudge', agent: Boolean(agent), inject: injected, percent })
+            record({ kind: hit.kind, detail: hit.detail, mode: 'nudge', agent: Boolean(agent), inject: injected, percent, sessionId, title: sessionTitle, cwd, project, text, excerpt, chars, preset })
             log.info(`doom loop nudged (${hit.kind}): ${hit.detail}`)
             yield chunk
             continue
@@ -227,9 +267,9 @@ export function attachLive (ctx, getOptions, log, projections, sound, sink, noti
           if (state.consecutiveCuts >= settings.maxConsecutiveCuts) {
             const text = nudgeText(settings, hit, percent)
             try {
-              agent.inject({ content: [{ type: 'text', text }], source: { kind: 'dsh-doom-loop-guard' } })
+              agent.inject(noticeMessage(text, { kind: 'dsh-doom-loop-guard' }))
             } catch { /* 宿主演进时忽略 */ }
-            record({ kind: hit.kind, detail: hit.detail, mode: 'nudge-cap', agent: Boolean(agent), inject: 'none', percent })
+            record({ kind: hit.kind, detail: hit.detail, mode: 'nudge-cap', agent: Boolean(agent), inject: 'none', percent, sessionId, title: sessionTitle, cwd, project, text, excerpt, chars, preset })
             log.warn(`cut cap reached (${state.consecutiveCuts}), falling back to nudge`)
             yield chunk
             continue
@@ -251,7 +291,7 @@ export function attachLive (ctx, getOptions, log, projections, sound, sink, noti
           tail.push({ type: 'finish', reason: { kind: 'stop' } })
 
           if (settings.autoResume) scheduleResume(agent, log, generation)
-          record({ kind: hit.kind, detail: hit.detail, mode: 'cut', agent: Boolean(agent), inject: 'none', percent, cut })
+          record({ kind: hit.kind, detail: hit.detail, mode: 'cut', agent: Boolean(agent), inject: 'none', percent, sessionId, title: sessionTitle, cwd, project, cut, excerpt, chars, preset })
           log.info(`doom loop cut (${hit.kind}) at ${cut}: ${hit.detail}`)
           for (const c of tail) yield c
           return
@@ -267,5 +307,6 @@ export function attachLive (ctx, getOptions, log, projections, sound, sink, noti
 
   return () => {
     if (typeof off === 'function') off()
+    if (typeof offTitle === 'function') offTitle()
   }
 }

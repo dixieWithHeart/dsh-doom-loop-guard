@@ -27,6 +27,3 @@
         soundset: rise
         # 自定义音频路径，留空用内置音色
         soundPath: ''
-        # 历史扫描范围
-        reportDays: 7
-        reportLimit: 20

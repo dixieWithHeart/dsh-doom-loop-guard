@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
-import { DEFAULTS } from '../src/constants.js'
+import { DEFAULTS, PRESETS } from '../src/constants.js'
 import { cutIndex, detect, measure, stripCode } from '../src/detect.js'
 
 const limits = { ...DEFAULTS }
@@ -140,6 +140,16 @@ check('ngram 次数边界：40 字符 × 7 不命中，× 8 命中', () => {
   const unit = 'abcdefghijklmnopqrstuvwxyz0123456789ABCD'
   assert.notEqual(detect(stripCode(unit.repeat(7)), limits).kind, 'ngram')
   assert.equal(detect(stripCode(unit.repeat(8)), limits).kind, 'ngram')
+})
+
+check('preset 档位对 ngram 同样生效', () => {
+  const text = 'abcdefghijklmnop'.repeat(10)
+  const standard = { ...DEFAULTS, ...PRESETS.standard }
+  const relaxed = { ...DEFAULTS, ...PRESETS.relaxed }
+  const sensitive = { ...DEFAULTS, ...PRESETS.sensitive }
+  assert.equal(detect(text, standard).kind, 'ngram', '普通档应命中')
+  assert.notEqual(detect(text, relaxed).kind, 'ngram', '宽松档 12 次不命中')
+  assert.equal(detect(text, sensitive).kind, 'ngram', '敏感档应命中')
 })
 
 check('cutIndex 对 ngram 返回重复起点', () => {

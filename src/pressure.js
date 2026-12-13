@@ -108,6 +108,8 @@ export function scaleLimits (options, factor) {
     weakParenRun: Math.max(4, Math.round((options.weakParenRun || options.maxParenRun) / factor)),
     shortSentenceRepeat: Math.max(3, Math.round(options.shortSentenceRepeat / factor)),
     maxRepeatGap: Math.max(2, Math.round(options.maxRepeatGap * factor)),
-    shortRepeatRatio: Math.max(0.01, Number((options.shortRepeatRatio / factor).toFixed(3)))
+    shortRepeatRatio: Math.max(0.01, Number((options.shortRepeatRatio / factor).toFixed(3))),
+    ngramMinRepeats: Math.max(4, Math.round((options.ngramMinRepeats || 8) / factor)),
+    ngramMinSpan: Math.max(40, Math.round((options.ngramMinSpan || 120) / factor))
   }
 }

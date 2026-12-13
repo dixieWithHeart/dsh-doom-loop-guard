@@ -18,15 +18,35 @@ async function check (name, fn) {
   }
 }
 
-function makeHarness (settings, chunks) {
+/** v4 会话日志按消息事件校验：缺 id 或 role 会让整份会话在加载时被判损坏。 */
+function assertUserMessage (msg, label) {
+  assert.equal(typeof msg.id, 'string', `${label} 缺 id`)
+  assert.ok(msg.id.length > 0, `${label} id 为空`)
+  assert.equal(msg.role, 'user', `${label} role 不是 user`)
+  assert.ok(Array.isArray(msg.content), `${label} content 不是数组`)
+  assert.equal(typeof msg.source?.kind, 'string', `${label} source.kind 缺失`)
+}
+
+function makeHarness (settings, chunks, titleValue) {
   const logs = []
   const injected = []
   const followups = []
   const notified = []
+  const sink = {
+    events: [],
+    add (entry) {
+      this.events.unshift({ at: Date.now(), ...entry })
+      if (this.events.length > 20) this.events.pop()
+    },
+    list () {
+      return this.events.slice()
+    }
+  }
   let wrapper = null
+  let titleHandler = null
 
   const agent = {
-    session: { id: 'session-x' },
+    session: { id: 'session-x', header: { cwd: 'D:\\demo\\myDSH' } },
     inbox: { hasPending: false },
     inject: (msg) => injected.push(msg),
     followup: (msg) => followups.push(msg),
@@ -37,7 +57,11 @@ function makeHarness (settings, chunks) {
     agents: { get: () => agent },
     on (event, fn) {
       if (event === 'llm/stream') wrapper = fn
-      return () => { wrapper = null }
+      else if (event === 'session/title') titleHandler = fn
+      return () => {
+        if (event === 'llm/stream') wrapper = null
+        else if (event === 'session/title') titleHandler = null
+      }
     }
   }
 
@@ -49,14 +73,54 @@ function makeHarness (settings, chunks) {
   // 基线：测试用例默认全程检测，门槛相关的用例自己传 warnAbovePercent
   // notifier 用测试替身：只记录调用，不真的弹窗
   const notifier = { notify: (options, payload) => { notified.push({ options, payload }); return true } }
-  attachLive(ctx, () => ({ ...DEFAULTS, warnAbovePercent: 0, ...settings }), log, null, null, null, notifier)
+  attachLive(ctx, () => ({ ...DEFAULTS, warnAbovePercent: 0, ...settings }), log, null, null, sink, notifier)
+
+  const title = (id, value) => {
+    if (typeof titleHandler === 'function') titleHandler({ id }, { data: { title: value } })
+  }
+  // 标题要在 wrapper 读取它之前写入（sessionLabel 在请求开始时取值）
+  if (titleValue !== undefined) title('session-x', titleValue)
 
   const options = { sessionId: 'session-x' }
   const stream = wrapper(options, () => (async function* () {
     for (const c of chunks) yield c
   })())
 
-  return { logs, injected, followups, notified, stream, agent }
+  return { logs, injected, followups, notified, stream, agent, events: sink.events, title }
+}
+
+/** 双会话 harness：每个会话一个 agent，whenIdle 由用例手动放行。 */
+function makeMultiAgentHarness (settings, chunksBySession) {
+  const injected = []
+  const followups = []
+  const idleResolvers = new Map()
+  const agents = new Map()
+  for (const sessionId of Object.keys(chunksBySession)) {
+    const agent = {
+      session: { id: sessionId, header: { cwd: 'D:\\demo\\myDSH' } },
+      inbox: { hasPending: false },
+      inject: (msg) => injected.push({ sessionId, msg }),
+      followup: (msg) => followups.push({ sessionId, msg }),
+      whenIdle: () => new Promise((resolve) => { idleResolvers.set(sessionId, resolve) })
+    }
+    agents.set(sessionId, agent)
+  }
+  let wrapper = null
+  const ctx = {
+    agents: { get: (id) => agents.get(id) },
+    on (event, fn) {
+      if (event === 'llm/stream') wrapper = fn
+      return () => {
+        if (event === 'llm/stream') wrapper = null
+      }
+    }
+  }
+  const log = { info: () => {}, warn: () => {} }
+  attachLive(ctx, () => ({ ...DEFAULTS, warnAbovePercent: 0, ...settings }), log, null, null, null, null)
+  const streamOf = (sessionId) => wrapper({ sessionId }, () => (async function* () {
+    for (const chunk of chunksBySession[sessionId]) yield chunk
+  })())
+  return { injected, followups, idleResolvers, streamOf }
 }
 
 async function collect (iter) {
@@ -88,16 +152,30 @@ async function run () {
     const h = makeHarness({ intervention: 'nudge' }, loopChunks(200))
     const out = await collect(h.stream)
     assert.equal(h.injected.length, 1)
+    assertUserMessage(h.injected[0], 'nudge 注入')
     assert.ok(h.injected[0].content[0].text.includes('禁止'))
     assert.ok(out.some((c) => c.type === 'finish'))
   })
 
   await check('命中时发系统通知，正文带处置方式', async () => {
-    const h = makeHarness({ intervention: 'nudge', notifyEnabled: true }, loopChunks(200))
+    const h = makeHarness({ intervention: 'nudge', notifyEnabled: true }, loopChunks(200), '长跑会话')
     await collect(h.stream)
     assert.equal(h.notified.length, 1)
     assert.equal(h.notified[0].payload.title, '推理死循环')
     assert.ok(h.notified[0].payload.body.includes('已注入提醒'))
+    assert.ok(h.notified[0].payload.body.includes('长跑会话'), '通知正文带会话标题')
+  })
+
+  await check('命中记录带会话、注入原文与处置', async () => {
+    const h = makeHarness({ intervention: 'nudge' }, loopChunks(200), '长跑会话')
+    await collect(h.stream)
+    const e = h.events[0]
+    assert.equal(e.sessionId, 'session-x')
+    assert.equal(e.title, '长跑会话')
+    assert.equal(e.project, 'myDSH')
+    assert.equal(e.cwd, 'D:\\demo\\myDSH')
+    assert.equal(e.mode, 'nudge')
+    assert.ok(typeof e.text === 'string' && e.text.includes('禁止'), '记录注入原文')
   })
 
   await check('observe 模式的通知正文为“仅记录”', async () => {
@@ -136,7 +214,28 @@ async function run () {
     await collect(h.stream)
     await new Promise((r) => setTimeout(r, 10))
     assert.equal(h.followups.length, 1)
+    assertUserMessage(h.followups[0], '自动续跑')
     assert.ok(h.followups[0].content[0].text.includes('继续'))
+  })
+
+  await check('另一个会话的请求不会取消本会话的自动续跑', async () => {
+    const h = makeMultiAgentHarness({ intervention: 'cut', autoResume: true }, {
+      'session-a': loopChunks(200),
+      'session-b': [
+        { type: 'block-start', index: 0, blockType: 'text' },
+        { type: 'text-delta', index: 0, text: '正常输出' },
+        { type: 'block-end', index: 0 },
+        { type: 'finish', reason: { kind: 'stop' } }
+      ]
+    })
+    await collect(h.streamOf('session-a'))
+    await collect(h.streamOf('session-b'))
+    const resolveA = h.idleResolvers.get('session-a')
+    assert.equal(typeof resolveA, 'function', 'session-a 应进入 whenIdle')
+    resolveA()
+    await new Promise((r) => setTimeout(r, 10))
+    assert.equal(h.followups.length, 1, 'session-a 的续跑不应被 session-b 取消')
+    assert.equal(h.followups[0].sessionId, 'session-a')
   })
 
   await check('上下文门槛未达到时完全透传', async () => {

@@ -1,9 +1,8 @@
 /**
  * 推理死循环防护 —— 装配层。
  *
- * 两条能力：
- *   实时  src/live.js    监听 reasoning 增量，命中阈值后注入收敛提醒（顾问式，不打断）
- *   事后  src/report.js  扫描会话存档，列出塌陷会话排行（工具 + HTTP 路由）
+ * 一条能力：实时监听 reasoning 增量，命中阈值后注入收敛提醒（顾问式，不打断），
+ * 并把每次命中写入防护记录（src/events.js），设置页可查。
  *
  * 装配纪律（模板同款）：
  *   1. 可选服务判断存在性，缺一个不能把其他注册一起带走
@@ -15,24 +14,24 @@
  */
 
 import { VERSION } from './src/constants.js'
+import { createEventStore } from './src/events.js'
 import { attachLive } from './src/live.js'
 import { createNotifier } from './src/notify.js'
 import { createPressureProjection } from './src/pressure.js'
 import { createRoutes } from './src/routes.js'
 import { loadSettings, resolveOptions, saveSettings, settingsPath } from './src/settings.js'
 import { createSoundPlayer } from './src/sound.js'
-import { createToolDefinition } from './src/tool.js'
 
 /** Loader identity，与 cordis.patch.yml 的行 id 一致。 */
 export const name = 'dsh-doom-loop-guard'
 
-/** 必需服务：工具注册表 + 会话投影 + agent 注册表（后者缺失时截断降级为提醒）。 */
-export const inject = ['tools', 'sessionProjections', 'agents']
+/** 必需服务：会话投影 + agent 注册表（后者缺失时截断降级为提醒）。 */
+export const inject = ['sessionProjections', 'agents']
 
 export function apply (ctx, config) {
   const log = ctx.logger('doom-loop-guard')
   let options = loadSettings(log, resolveOptions(config))
-  if (!options.enabled) log.info('实时预警已在设置中关闭，事后报告仍可用')
+  if (!options.enabled) log.info('实时预警已在设置中关闭')
 
   // ── 上下文压力投影 ──────────────────────────────────────────────────────
   const projections = typeof ctx.sessionProjections?.register === 'function' ? ctx.sessionProjections : null
@@ -45,25 +44,10 @@ export function apply (ctx, config) {
   // ── 实时预警与音效 ──────────────────────────────────────────────────────
   const sound = createSoundPlayer(log)
   const notifier = createNotifier(log)
-  const sink = { events: [] }
+  const eventStore = createEventStore(log)
   ctx.effect(() => () => { sound.dispose(); notifier.dispose() })
-  ctx.effect(() => attachLive(ctx, () => options, log, projections, sound, sink, notifier))
-
-  // ── 工具 ────────────────────────────────────────────────────────────────
-  if (!ctx.tools || typeof ctx.tools.register !== 'function') {
-    log.warn('tools 服务不可用：doom_loop_report 未注册')
-  } else {
-    ctx.effect(() => {
-      try {
-        const dispose = ctx.tools.register(createToolDefinition({ getOptions: () => options }))
-        log.info('doom_loop_report tool registered')
-        return dispose
-      } catch (error) {
-        log.warn(`tool registration failed: ${error instanceof Error ? error.message : String(error)}`)
-        return () => {}
-      }
-    })
-  }
+  ctx.effect(() => () => eventStore.dispose())
+  ctx.effect(() => attachLive(ctx, () => options, log, projections, sound, eventStore, notifier))
 
   // ── HTTP 路由 ───────────────────────────────────────────────────────────
   if (typeof ctx.inject !== 'function') {
@@ -86,7 +70,8 @@ export function apply (ctx, config) {
             soundPath: extra && extra.soundset ? '' : options.soundPath,
             soundCooldownMs: 0
           }),
-          getEvents: () => sink.events,
+          getEvents: () => eventStore.list(),
+          clearEvents: () => eventStore.clear(),
           log
         })
         /** 连接准入：宿主 connection 服务缺失时放行，兼容旧宿主与 mock。 */

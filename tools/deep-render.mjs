@@ -15,43 +15,23 @@ const STATE = {
     windowChars: 4000,
     pressureSensitivity: true,
     pressureBoostStart: 50,
-    pressureBoostMax: 0.6,
-    reportDays: 7,
-    reportLimit: 20
+    pressureBoostMax: 0.6
   },
-  sessionsRoot: '<home>/.dsh/sessions'
-}
-
-const REPORT = {
-  ok: true,
-  root: '<home>/.dsh/sessions',
-  scanned: 653,
-  failed: 0,
-  totalCollapsedSessions: 2,
-  trend: Array.from({ length: 14 }, (_, i) => ({
-    date: `10/${i + 1}`,
-    sessions: i % 5,
-    collapsed: i % 2,
-    avgDoom: (i * 7) % 100
-  })),
-  sessions: [
-    {
-      id: 'session-aaa',
-      cwd: 'D:\\0_code_codes\\drg_mod',
-      doom: 71,
-      collapsedCount: 33,
-      reasoningCount: 258,
-      hits: [{ seq: 1, chars: 15201, kind: 'symbol', detail: '连续破折号填充 12144 字符', head: '**验证结果**' }]
-    },
-    {
-      id: 'session-bbb',
-      cwd: 'D:\\0_code_codes\\pi',
-      doom: 12,
-      collapsedCount: 1,
-      reasoningCount: 200,
-      hits: [{ seq: 2, chars: 500, kind: 'loop', detail: '同一短句重复 20 次', head: '好。执行。' }]
-    }
-  ]
+  events: [{
+    at: '2026-12-13T05:00:00.000Z',
+    kind: 'ngram',
+    mode: 'cut',
+    inject: 'none',
+    sessionId: 'session-aaa',
+    title: '示例会话',
+    project: 'myDSH',
+    percent: 71,
+    chars: 5200,
+    detail: '重复单元“mm: h”连续 463 次、跨度 2315 字符',
+    excerpt: '（示例片段）',
+    text: '',
+    cut: 1200
+  }]
 }
 
 let loaded = null
@@ -67,10 +47,7 @@ function makeReact () {
 }
 
 globalThis.window = { __ModuleLoader__: { load: (m) => { loaded = m } }, setTimeout: (fn) => { if (typeof fn === 'function') fn(); return 0 } }
-globalThis.fetch = async (url) => {
-  const body = String(url).includes('/report') ? REPORT : STATE
-  return { ok: true, status: 200, json: async () => body }
-}
+globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => STATE })
 globalThis.document = { hidden: false, addEventListener: () => {}, removeEventListener: () => {} }
 globalThis.setInterval = () => 0
 globalThis.clearInterval = () => {}
@@ -103,7 +80,11 @@ function walk (node, depth, path) {
   if (typeof node.type === 'function') {
     const name = node.type.name || 'Anonymous'
     try {
-      const child = node.type(node.props || {})
+      const props = { ...(node.props || {}) }
+      if (Array.isArray(node.children) && node.children.length > 0) {
+        props.children = node.children.length === 1 ? node.children[0] : node.children
+      }
+      const child = node.type(props)
       walk(child, depth + 1, path + '/' + name)
     } catch (e) {
       errors.push(`${path}/${name}: ${e && e.message}`)
