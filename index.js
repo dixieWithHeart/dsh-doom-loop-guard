@@ -14,7 +14,7 @@
  */
 
 import { VERSION } from './src/constants.js'
-import { createEventStore } from './src/events.js'
+import { backfillTitles, createEventStore } from './src/events.js'
 import { attachLive } from './src/live.js'
 import { createNotifier } from './src/notify.js'
 import { createPressureProjection } from './src/pressure.js'
@@ -48,6 +48,21 @@ export function apply (ctx, config) {
   ctx.effect(() => () => { sound.dispose(); notifier.dispose() })
   ctx.effect(() => () => eventStore.dispose())
   ctx.effect(() => attachLive(ctx, () => options, log, projections, sound, eventStore, notifier))
+
+  // 历史记录回填会话标题：旧记录只有 sessionId（title 为空），
+  // 用宿主 sessionQuery 按 id 折叠最新标题（live 与离线会话都支持）。
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['sessionQuery'], (qctx) => {
+      const query = qctx && (qctx.sessionQuery ?? (typeof qctx.get === 'function' ? qctx.get('sessionQuery') : undefined))
+      if (!query || typeof query.readTitleSnapshots !== 'function') return
+      qctx.effect(() => {
+        backfillTitles(eventStore, query, log).catch((error) => {
+          log.warn(`event title backfill failed: ${error instanceof Error ? error.message : String(error)}`)
+        })
+        return () => {}
+      }, 'dsh-doom-loop-guard-title-backfill')
+    })
+  }
 
   // ── HTTP 路由 ───────────────────────────────────────────────────────────
   if (typeof ctx.inject !== 'function') {

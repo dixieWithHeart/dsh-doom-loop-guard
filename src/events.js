@@ -53,6 +53,7 @@ export function createEventStore (log) {
   const file = eventsPath()
   let events = load(log, file)
   let timer = null
+  let disposed = false
 
   function persist () {
     try {
@@ -70,7 +71,7 @@ export function createEventStore (log) {
   }
 
   function schedule () {
-    if (timer !== null) return
+    if (disposed || timer !== null) return
     timer = setTimeout(() => {
       timer = null
       persist()
@@ -90,6 +91,26 @@ export function createEventStore (log) {
       if (events.length > MAX_EVENTS) events.length = MAX_EVENTS
       schedule()
     },
+    /**
+     * 把标题补进缺 title 的记录（历史记录回填用）。只填空值，不覆盖已有标题。
+     * @param {Map<string, string>|Record<string, string>} titles sessionId → title
+     * @returns {number} 实际补上的条数
+     */
+    setTitles (titles) {
+      if (disposed || !titles) return 0
+      let changed = 0
+      for (const event of events) {
+        if (!event || typeof event !== 'object') continue
+        if (typeof event.title === 'string' && event.title.trim() !== '') continue
+        const raw = typeof titles.get === 'function' ? titles.get(event.sessionId) : titles[event.sessionId]
+        const title = typeof raw === 'string' ? raw.trim() : ''
+        if (title === '') continue
+        event.title = title
+        changed++
+      }
+      if (changed > 0) schedule()
+      return changed
+    },
     /** 清空记录。 */
     clear () {
       events = []
@@ -105,6 +126,7 @@ export function createEventStore (log) {
     },
     /** 卸载：落盘并停止计时器。 */
     dispose () {
+      disposed = true
       this.flush()
     },
     /** 测试用：文件路径。 */
@@ -112,4 +134,47 @@ export function createEventStore (log) {
       return file
     }
   }
+}
+
+/**
+ * 历史记录标题回填：旧记录只存了 sessionId，title 为空。
+ * 用宿主 `sessionQuery.readTitleSnapshots(ids)` 按 id 折叠最新标题（live 与离线会话都支持），
+ * 结果写回 store 并排一次落盘。失败/缺服务时静默跳过（界面仍回落到短 ID）。
+ * @param {ReturnType<typeof createEventStore>} store
+ * @param {{ readTitleSnapshots?: Function }} sessionQuery
+ * @param {{ warn?: Function }} [log]
+ * @returns {Promise<number>} 补上的记录条数
+ */
+export async function backfillTitles (store, sessionQuery, log) {
+  if (!store || typeof store.list !== 'function' || typeof store.setTitles !== 'function') return 0
+  if (!sessionQuery || typeof sessionQuery.readTitleSnapshots !== 'function') return 0
+  const ids = []
+  const seen = new Set()
+  for (const event of store.list()) {
+    if (!event || typeof event.sessionId !== 'string' || event.sessionId === '') continue
+    if (typeof event.title === 'string' && event.title.trim() !== '') continue
+    if (seen.has(event.sessionId)) continue
+    seen.add(event.sessionId)
+    ids.push(event.sessionId)
+  }
+  if (ids.length === 0) return 0
+  let results
+  try {
+    results = await sessionQuery.readTitleSnapshots(ids)
+  } catch (error) {
+    log && typeof log.warn === 'function'
+      ? log.warn(`title backfill failed: ${error instanceof Error ? error.message : String(error)}`)
+      : undefined
+    return 0
+  }
+  if (!Array.isArray(results)) return 0
+  const titles = new Map()
+  for (let i = 0; i < ids.length && i < results.length; i++) {
+    const result = results[i]
+    if (!result || result.status !== 'fulfilled' || !result.value) continue
+    const title = typeof result.value.title === 'string' ? result.value.title.trim() : ''
+    if (title !== '') titles.set(ids[i], title)
+  }
+  if (titles.size === 0) return 0
+  return store.setTitles(titles)
 }

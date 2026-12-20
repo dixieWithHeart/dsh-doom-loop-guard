@@ -77,6 +77,22 @@ function noticeMessage (text, source) {
  * @param {object} [projections] 会话投影服务（缺省时不读上下文占用）
  * @returns {() => void} 卸载函数
  */
+/**
+ * 会话标题：优先读 session-title 的 `title` 投影（折叠完整日志，含历史标题与改名），
+ * 投影服务/会话不可用时退回运行期 `session/title` 事件缓存。
+ * @returns {string|null}
+ */
+export function readSessionTitle (projections, session, titles, sessionId) {
+  if (projections && session) {
+    try {
+      const value = projections.stateOf(session, 'title')
+      if (typeof value === 'string' && value.trim() !== '') return value.trim()
+    } catch { /* 投影单元不存在时走事件缓存 */ }
+  }
+  const cached = titles && typeof titles.get === 'function' ? titles.get(sessionId) : undefined
+  return typeof cached === 'string' && cached.trim() !== '' ? cached.trim() : null
+}
+
 export function attachLive (ctx, getOptions, log, projections, sound, sink, notifier) {
   const states = new WeakMap()
   const store = sink && typeof sink.add === 'function' ? sink : null
@@ -142,7 +158,7 @@ export function attachLive (ctx, getOptions, log, projections, sound, sink, noti
       const agent = agents && typeof agents.get === 'function' ? agents.get(sessionId) : undefined
       // 请求代数按 agent 隔离：另一个会话的流不能取消本会话的续跑。
       const generation = agent ? ++stateOf(agent).generation : 0
-      const sessionTitle = titles.get(sessionId) || null
+      const sessionTitle = readSessionTitle(projections, agent && agent.session, titles, sessionId)
       const sessionLabel = sessionTitle || String(sessionId).slice(0, 8)
       // 项目目录在 session.header.cwd（Session 本身没有 cwd 字段）；记录里存全路径，界面只显示末段目录名。
       const cwd = agent && agent.session && agent.session.header && typeof agent.session.header.cwd === 'string'

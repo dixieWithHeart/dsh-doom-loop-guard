@@ -33,7 +33,7 @@ const WINDOW_STEP = 400
 /**
  * n-gram 重复：任意 3-40 字符单元连续重复。
  *
- * 旧模型只认「全角标点切出的短句」与「全角符号连打」，`Hmm: hmm: …` 这类
+ * 旧模型只认“全角标点切出的短句”与“全角符号连打”，`Hmm: hmm: …` 这类
  * 拉丁字母 token 退化会被当成一条超长短句，整段漏报。n-gram 不依赖分隔符，
  * 作为独立强信号补上这块盲区。
  */
@@ -104,7 +104,7 @@ function ngramRunInChunk (chunk, unitMin, unitMax, minRepeats, minSpan) {
   let best = { span: 0, unit: '', count: 0, index: 0 }
   if (chunk.length < unitMin * minRepeats) return best
 
-  // 用 3 字符种子做哈希，只追踪「同一 hash 连续等距出现」的候选。
+  // 用 3 字符种子做哈希，只追踪“同一 hash 连续等距出现”的候选。
   // 单元长度就是相邻出现的距离；正常文本里同一 3-gram 的距离不固定，
   // run 很快重置，只有真正的重复段能累积到阈值。
   const seen = new Map()

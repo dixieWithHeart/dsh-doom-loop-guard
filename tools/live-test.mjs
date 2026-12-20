@@ -27,7 +27,7 @@ function assertUserMessage (msg, label) {
   assert.equal(typeof msg.source?.kind, 'string', `${label} source.kind 缺失`)
 }
 
-function makeHarness (settings, chunks, titleValue) {
+function makeHarness (settings, chunks, titleValue, projections = null) {
   const logs = []
   const injected = []
   const followups = []
@@ -73,7 +73,7 @@ function makeHarness (settings, chunks, titleValue) {
   // 基线：测试用例默认全程检测，门槛相关的用例自己传 warnAbovePercent
   // notifier 用测试替身：只记录调用，不真的弹窗
   const notifier = { notify: (options, payload) => { notified.push({ options, payload }); return true } }
-  attachLive(ctx, () => ({ ...DEFAULTS, warnAbovePercent: 0, ...settings }), log, null, null, sink, notifier)
+  attachLive(ctx, () => ({ ...DEFAULTS, warnAbovePercent: 0, ...settings }), log, projections, null, sink, notifier)
 
   const title = (id, value) => {
     if (typeof titleHandler === 'function') titleHandler({ id }, { data: { title: value } })
@@ -176,6 +176,20 @@ async function run () {
     assert.equal(e.cwd, 'D:\\demo\\myDSH')
     assert.equal(e.mode, 'nudge')
     assert.ok(typeof e.text === 'string' && e.text.includes('禁止'), '记录注入原文')
+  })
+
+  await check('记录优先使用 title 投影里的会话标题（无需运行期标题事件）', async () => {
+    const projections = { stateOf: (session, key) => (key === 'title' ? '投影会话名' : null) }
+    const h = makeHarness({ intervention: 'observe' }, loopChunks(200), undefined, projections)
+    await collect(h.stream)
+    assert.equal(h.events[0].title, '投影会话名')
+  })
+
+  await check('投影为空时退回 session/title 事件缓存', async () => {
+    const projections = { stateOf: () => null }
+    const h = makeHarness({ intervention: 'observe' }, loopChunks(200), '事件标题', projections)
+    await collect(h.stream)
+    assert.equal(h.events[0].title, '事件标题')
   })
 
   await check('observe 模式的通知正文为“仅记录”', async () => {
