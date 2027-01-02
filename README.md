@@ -1,5 +1,7 @@
 # dsh-doom-loop-guard
 
+> 本插件不再维护，相关功能已整合到多功能质量改善插件（dsh-comfort）中，请前往 https://github.com/dixieWithHeart/dsh-comfort 下载，安装命令：dsh plugin --profile desktop add dsh-comfort。
+
 检测推理中的重复循环（doom loop），命中时提醒、截断或响铃，并把每次命中写入防护记录。
 
 ## 能力

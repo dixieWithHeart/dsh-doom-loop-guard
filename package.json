@@ -1,8 +1,8 @@
 {
   "name": "dsh-doom-loop-guard",
-  "version": "1.6.3",
+  "version": "1.6.4",
   "type": "module",
-  "description": "检测推理中的重复循环（doom loop），命中时提醒、截断或响铃，并记录每次命中的会话、处置与原文。",
+  "description": "【已停止维护】本插件不再维护，相关功能已整合到多功能质量改善插件（dsh-comfort）中，请前往 https://github.com/dixieWithHeart/dsh-comfort 下载，安装命令：dsh plugin --profile desktop add dsh-comfort。检测推理中的重复循环（doom loop），命中时提醒、截断或响铃，并记录每次命中的会话、处置与原文。",
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",

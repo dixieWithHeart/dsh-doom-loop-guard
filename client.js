@@ -28,7 +28,7 @@ window.__ModuleLoader__.load({
       zh: {
         nav: '推理死循环防护',
         title: '推理死循环防护',
-        desc: '检测推理中的重复循环，命中时提醒、截断或响铃。',
+        desc: '本插件不再维护，相关功能已整合到多功能质量改善插件（dsh-comfort）中，请前往 https://github.com/dixieWithHeart/dsh-comfort 下载，安装命令：dsh plugin --profile desktop add dsh-comfort。检测推理中的重复循环，命中时提醒、截断或响铃。',
         'group.detect': '检测与处置',
         'group.remind': '提醒方式',
         'status.connecting': '连接中…',
@@ -101,7 +101,7 @@ window.__ModuleLoader__.load({
       en: {
         nav: 'Doom Loop Guard',
         title: 'Doom Loop Guard',
-        desc: 'Detects repetitive loops in reasoning and nudges, cuts, or chimes on a hit.',
+        desc: 'This plugin is no longer maintained; its features have been merged into the dsh-comfort plugin. Download: https://github.com/dixieWithHeart/dsh-comfort — install: dsh plugin --profile desktop add dsh-comfort. Detects repetitive loops in reasoning and nudges, cuts, or chimes on a hit.',
         'group.detect': 'Detection and action',
         'group.remind': 'Reminders',
         'status.connecting': 'Connecting…',
